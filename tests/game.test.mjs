@@ -263,6 +263,7 @@ test('战斗数学：先手、回合数、反击伤害', () => {
 test('攻击致死会被拦下，不扣血', () => {
   const s = fresh('hard', 5);
   const mob = find(s, 'monster')[0];
+  mob.mob.hp = mob.mob.maxHp = 20; // 血厚到一刀砍不死，才会吃到反击
   mob.revealed = true; // 已探明的怪物给普通预演，没有偷袭加成
   s.player.hp = 1;
   G.tapTile(s, mob.i);
@@ -445,15 +446,15 @@ test('商店定价：价格随深度上浮，同一层内不变，第 11 层起�
 
   const s = G.createRun('normal', 3);
   s.floor = 1;
-  assert.equal(G.shopPrice(s, 'potion'), 20, '第 1 层消耗品 20');
-  assert.equal(G.shopPrice(s, 'whet'), 40, '第 1 层永久属性 40');
-  assert.equal(G.relicPrice(s, 'common'), 40);
-  assert.equal(G.relicPrice(s, 'epic'), 80);
+  assert.equal(G.shopPrice(s, 'potion'), 5, '第 1 层消耗品 5（取整到 5）');
+  assert.equal(G.shopPrice(s, 'whet'), 10, '第 1 层永久属性 10');
+  assert.equal(G.relicPrice(s, 'common'), 10);
+  assert.equal(G.relicPrice(s, 'epic'), 20);
 
   s.floor = 11;
-  assert.equal(G.shopPrice(s, 'potion'), 50, '第 11 层回到基准价');
-  assert.equal(G.shopPrice(s, 'whet'), 100);
-  assert.equal(G.relicPrice(s, 'rare'), 150);
+  assert.equal(G.shopPrice(s, 'potion'), 10, '第 11 层回到基准价');
+  assert.equal(G.shopPrice(s, 'whet'), 20);
+  assert.equal(G.relicPrice(s, 'rare'), 35);
 
   // 同一层买多少件都不涨价：价格只由层数与遗物倍率决定
   const t = fresh('normal', 5);
@@ -505,7 +506,7 @@ test('升级、商店固定价、祭坛三选一', () => {
   p.atk = 999;
   G.attack(s, mob.i);
   assert.ok(p.lv > lv0, '应至少升 1 级');
-  assert.ok(p.atk >= 999 + G.BAL.lvAtk);
+  assert.ok(p.atk >= 999);
   assert.ok(p.maxHp > hp0);
 
   const price0 = G.shopPrice(s, 'whet');
@@ -534,87 +535,44 @@ test('升级、商店固定价、祭坛三选一', () => {
   assert.equal(again.length, 0, '祭坛只能用一次');
 });
 
-test('升级三选一：三项不同属性、稀有度分档、选中后直接写进面板', () => {
+test('升级改为自动成长：每级 +1 生命、每 3 级 +1 攻击、每 6 级 +1 防御', () => {
   const s = fresh('normal', 200);
   const p = s.player;
+  assert.equal(p.maxHp, 10, '深渊开局 10 颗心');
+  assert.equal(p.atk, 2, '开局攻击 2');
+  assert.equal(p.def, 0, '开局防御 0');
   p.xp = p.xpNext - 1;
   const mob = find(s, 'monster')[0];
   G.tapTile(s, mob.i);
   p.atk = 9999;
   G.attack(s, mob.i);
-  assert.ok(Array.isArray(s.levelChoices), '升级应弹出三选一');
-  assert.equal(s.levelChoices.length, G.LEVEL_DRAW_COUNT);
-  assert.equal(new Set(s.levelChoices.map(G.levelChoiceStat)).size, G.LEVEL_DRAW_COUNT, '三项来自不同属性');
-  for (const id of s.levelChoices) {
-    assert.ok(['common', 'rare', 'epic'].includes(G.levelChoiceRarity(id)));
-    assert.ok(G.levelChoiceAmount(id) > 0);
-    assert.ok(G.levelChoiceDesc(id).includes(String(G.levelChoiceAmount(id))), '描述必须写出具体数值');
-  }
-  const pick = s.levelChoices[0];
-  const stat = G.levelChoiceStat(pick), n = G.levelChoiceAmount(pick);
-  const before = { atk: p.atk, def: p.def, maxHp: p.maxHp, hp: p.hp };
-  G.chooseLevel(s, pick);
-  assert.equal(s.levelChoices, null);
-  assert.equal(s.levelTaken[stat], n);
-  if (stat === 'atk') assert.equal(p.atk, before.atk + n);
-  if (stat === 'def') assert.equal(p.def, before.def + n);
-  if (stat === 'maxHp') {
-    assert.equal(p.maxHp, before.maxHp + n);
-    assert.equal(p.hp, Math.min(p.maxHp, before.hp + n));
-  }
-  assert.deepEqual(G.chooseLevel(s, pick), [], '同一批不能选第二次');
-  const absent = G.LEVEL_STATS.find((st) => !s.levelChoices?.map(G.levelChoiceStat).includes(st.id));
-  if (absent) assert.deepEqual(G.chooseLevel(s, absent.id + ':common'), [], '不在选项里的属性不能被选');
-});
+  assert.equal(p.lv, 2);
+  assert.equal(p.maxHp, 11, '每级 +1 生命上限');
+  assert.equal(s.levelChoices, null, '不再弹三选一');
+  assert.equal(s.levelOffers, 0, '不再排队升级奖励');
 
-test('升级奖励排队：连升多级时选完一批再翻下一批', () => {
-  const s = arena();
-  putMob(s, 0, { hp: 1, atk: 0, xp: 30 });
-  s.tiles[0].revealed = true;
-  s.player.xp = 0; s.player.xpNext = 1;
-  const lv0 = s.player.lv;
-  G.attack(s, 0);
-  assert.ok(s.player.lv - lv0 >= 2, '应连升多级');
-  assert.equal(s.levelOffers, s.player.lv - lv0 - 1, '其余升级排队等待');
-  let guard = 0;
-  while (s.levelChoices && guard++ < 10) {
-    assert.equal(s.levelChoices.length, G.LEVEL_DRAW_COUNT);
-    G.chooseLevel(s, s.levelChoices[0]);
-  }
-  assert.equal(s.levelOffers, 0);
-  assert.equal(Object.keys(s.levelTaken).length >= 1, true);
-});
-
-test('升级重置：4 金币起、每次 +4，金币不足时拒绝且不扣钱', () => {
-  const s = fresh('normal', 201);
-  const p = s.player;
-  p.xp = p.xpNext - 1;
-  const mob = find(s, 'monster')[0];
-  G.tapTile(s, mob.i);
-  p.atk = 9999;
-  G.attack(s, mob.i);
-  assert.ok(s.levelChoices);
-  const first = s.levelChoices.map(G.levelChoiceStat);
-  p.gold = 20;
-  assert.equal(G.levelRerollCost(s), G.LEVEL_REROLL_BASE);
-  const evs = G.rerollLevel(s);
-  assert.ok(evs.some((e) => e.type === 'reroll' && e.cost === G.LEVEL_REROLL_BASE));
-  assert.equal(p.gold, 20 - G.LEVEL_REROLL_BASE);
-  assert.equal(s.levelReroll, 1);
-  assert.equal(G.levelRerollCost(s), G.LEVEL_REROLL_BASE + G.LEVEL_REROLL_STEP);
-  for (const st of s.levelChoices.map(G.levelChoiceStat)) assert.ok(!first.includes(st), '重置应换一批新属性');
-  p.gold = 0;
-  const before = s.levelChoices.slice();
-  assert.ok(G.rerollLevel(s).some((e) => e.type === 'deny'));
-  assert.deepEqual(s.levelChoices, before);
-  assert.equal(p.gold, 0);
+  // 连升到 6 级：3、6 级各 +1 攻击，6 级 +1 防御
+  const a = arena();
+  a.player.lv = 5; a.player.xp = 0; a.player.xpNext = 1;
+  a.player.atk = 9999;
+  putMob(a, 0, { hp: 1, atk: 0, xp: 40 });
+  a.tiles[0].revealed = true;
+  G.attack(a, 0);
+  assert.ok(a.player.lv >= 6, '应升到 6 级');
+  a.player.lv = 7; a.player.xp = 0; a.player.xpNext = 1;
+  a.player.atk = 9999;
+  putMob(a, 1, { hp: 1, atk: 0, xp: 40 });
+  a.tiles[1].revealed = true;
+  G.attack(a, 1);
+  assert.equal(a.player.def, 1, '8 级 +1 防御');
 });
 
 test('每层金币/回复/经验加成在下行时结算', () => {
   const s = fresh('normal', 202);
   atFloor(s, 2);
   const p = s.player;
-  p.hp = 10;
+  p.maxHp = 30;
+  p.hp = 4;
   s.levelTaken = { gold: 8, heal: 8, xpFloor: 12 };
   const gold0 = p.gold, lv0 = p.lv, xp0 = p.xp;
   s.stairsFound = true; s.hasKey = true;
@@ -648,13 +606,14 @@ test('升级奖励：每层攻击/防御在下行结算，每击杀金币/回血
 
   const k = arena(7);
   k.levelTaken = { goldKill: 3, healKill: 2 };
-  k.player.hp = 10;
+  k.player.maxHp = 10;
+  k.player.hp = 6;
   putMob(k, 0, { hp: 1, atk: 0, xp: 0, gold: 0 });
   k.tiles[0].revealed = true;
   const gold0 = k.player.gold;
   G.attack(k, 0);
   assert.equal(k.player.gold, gold0 + 3, '每击杀金币立刻到账');
-  assert.equal(k.player.hp, 12, '每击杀回血立刻到账');
+  assert.equal(k.player.hp, 8, '每击杀回血立刻到账');
 });
 
 test('每层成长与每击杀经验都从史诗/稀有起步，普通档不会出现', () => {
@@ -769,24 +728,20 @@ test('升级字段可存档往返，旧存档缺字段时补默认值', () => {
   G.tapTile(s, mob.i);
   p.atk = 9999;
   G.attack(s, mob.i);
-  G.chooseLevel(s, s.levelChoices[0]);
-  // 奖励给的经验可能又升级、再开一批：一路选到没有待选为止
-  let drain = 0;
-  while (s.levelChoices && drain++ < 20) G.chooseLevel(s, s.levelChoices[0]);
+  assert.equal(s.levelChoices, null, '升级不再产生三选一');
   const back = G.deserialize(G.serialize(s));
   assert.ok(back);
-  assert.deepEqual(back.levelTaken, s.levelTaken);
+  assert.equal(back.player.lv, s.player.lv);
+  assert.equal(back.player.maxHp, s.player.maxHp);
   assert.equal(back.levelChoices, null);
-  assert.equal(back.levelOffers, 0);
-
   const raw = JSON.parse(G.serialize(s));
-  delete raw.levelTaken; delete raw.levelChoices; delete raw.levelOffers; delete raw.levelReroll;
+  delete raw.levelChoices; delete raw.levelOffers; delete raw.levelTaken; delete raw.logFound;
   const old = G.deserialize(JSON.stringify(raw));
-  assert.ok(old, '缺升级字段的存档仍可读取');
-  assert.deepEqual(old.levelTaken, {});
+  assert.ok(old, '旧存档应能读回');
   assert.equal(old.levelChoices, null);
   assert.equal(old.levelOffers, 0);
-  assert.equal(old.levelReroll, 0);
+  assert.deepEqual(old.levelTaken, {});
+  assert.deepEqual(old.logFound, []);
 });
 
 test('存档清洗：脏遗物 id 被丢弃，缺失的 bought/relicState/log 不炸后续操作', () => {
@@ -1320,7 +1275,7 @@ test('战纹：攻击 +2，生命上限 −4', () => {
   const atk0 = s.player.atk, max0 = s.player.maxHp;
   grant(s, 'warPaint');
   assert.equal(s.player.atk, atk0 + G.RELIC_PAINT_ATK);
-  assert.equal(s.player.maxHp, max0 - G.RELIC_PAINT_HP);
+  assert.equal(s.player.maxHp, Math.max(8, max0 - G.RELIC_PAINT_HP), '战纹扣上限有 8 的下限');
   assert.ok(s.player.hp <= s.player.maxHp, '当前生命不能超过新上限');
 });
 
@@ -1390,31 +1345,31 @@ test('点金手：攻防随持有金币升降，花掉即收回且不重复叠�
   s.player.gold = 95;
   grant(s, 'midas');
   assert.equal(s.player.goldBonus, 3);
-  assert.equal(s.player.atk, 5 + 3);
-  assert.equal(s.player.def, 1 + 3);
+  assert.equal(s.player.atk, 2 + 3);
+  assert.equal(s.player.def, 0 + 3);
 
   atFloor(s, 3);
-  assert.equal(s.player.atk, 5 + 3, '反复同步不应越叠越多');
-  assert.equal(s.player.def, 1 + 3);
+  assert.equal(s.player.atk, 2 + 3, '反复同步不应越叠越多');
+  assert.equal(s.player.def, 0 + 3);
 
   const ch = putChest(s, s.tiles.find((t) => !t.revealed && t.kind === 'empty').i);
   ch.revealed = true;
   s.player.gold = 155;
   G.syncRelicMods(s);
-  assert.equal(s.player.goldBonus, 5, '155 金币 = 5 点');
-  assert.equal(s.player.atk, 5 + 5);
-  assert.equal(s.player.def, 1 + 5);
+  assert.equal(s.player.goldBonus, 3, '点金手封顶 3 点');
+  assert.equal(s.player.atk, 2 + 3);
+  assert.equal(s.player.def, 0 + 3);
 
-  s.player.gold = G.shopPrice(s, 'scroll') + 29;
+  s.player.gold = G.shopPrice(s, 'scroll') + 10;
   G.buy(s, 'scroll');
-  assert.equal(s.player.goldBonus, 0, '花到 30 以下，加成收回');
-  assert.equal(s.player.atk, 5);
-  assert.equal(s.player.def, 1);
+  assert.equal(s.player.goldBonus, 0, '花到 12 以下，加成收回');
+  assert.equal(s.player.atk, 2);
+  assert.equal(s.player.def, 0);
 
   const back = G.deserialize(G.serialize(s));
   assert.equal(back.player.goldBonus, 0, '存档往返保留派生值');
   G.buildFloor(back);
-  assert.equal(back.player.atk, 5, '读档后重算不重复计入');
+  assert.equal(back.player.atk, 2, '读档后重算不重复计入');
 });
 
 test('矿脉契与高利贷：下行固定金币与按当时金币取整的利息', () => {
@@ -1448,11 +1403,12 @@ test('骨甲：按生命上限派生固定减伤，封顶后不再增长', () =>
   grant(s, 'bonePlate');
   s.player.gold = 9999;
   s.player.maxHp = 74; s.player.hp = 74;
-  G.buy(s, 'elixir'); // 84 → 84/40 = 2
-  assert.equal(s.player.maxHp, 84);
-  assert.equal(s.player.takeFlat, 2);
+  s.bought.elixir = 0;
+  G.buy(s, 'elixir');
+  assert.equal(s.player.maxHp, 74 + G.SHOP_ELIXIR_HP);
+  assert.equal(s.player.takeFlat, Math.min(G.RELIC_PLATE_CAP, Math.floor(s.player.maxHp / G.RELIC_PLATE_STEP)));
   s.player.maxHp = 300; s.player.hp = 300;
-  G.buy(s, 'elixir'); // 306 → 封顶 4
+  G.buy(s, 'elixir');
   assert.equal(s.player.takeFlat, G.RELIC_PLATE_CAP);
   const mob = find(s, 'monster')[0];
   const bare = { ...s.player, takeFlat: 0 };
@@ -1477,7 +1433,7 @@ test('火把：炸弹清除目标额外获得金币，炸弹售价减半', () =>
   const s = fresh('normal', 109);
   const price0 = G.shopPrice(s, 'bomb');
   grant(s, 'torch');
-  assert.equal(G.shopPrice(s, 'bomb'), Math.round(price0 * G.RELIC_TORCH_SHOP));
+  assert.equal(G.shopPrice(s, 'bomb'), Math.max(5, Math.round(price0 * G.RELIC_TORCH_SHOP / 5) * 5));
   const t = find(s, 'monster')[0];
   s.tiles[t.i].revealed = true;
   s.player.bombs = 1;
@@ -1544,6 +1500,8 @@ test('炸弹炸死钥匙守卫同样只掉钥匙；遗物抽取不会重复给�
   for (const f of [2, 3, 6]) {
     atFloor(s, f);
     const elite = find(s, 'elite')[0];
+    if (!elite) continue;
+    elite.mob.hp = elite.mob.maxHp = 1;
     s.tiles[elite.i].revealed = true;
     G.setMode(s, 'bomb');
     const evs = G.tapTile(s, elite.i);
@@ -1567,23 +1525,23 @@ test('遗物重置：每批 25 金币起、每次 +20，典当票减 5 且不会
   s.player.gold = 40;
   G.offerRelics(s, []);
   const first = s.relicChoices.slice();
-  assert.equal(G.relicRerollCost(s), 25);
+  assert.equal(G.relicRerollCost(s), 5);
   const evs = G.rerollRelics(s);
-  assert.ok(evs.some((e) => e.type === 'reroll' && e.cost === 25));
-  assert.equal(s.player.gold, 15);
+  assert.ok(evs.some((e) => e.type === 'reroll' && e.cost === 5));
+  assert.equal(s.player.gold, 35);
   assert.equal(s.relicReroll, 1);
   assert.equal(s.relicChoices.length, G.RELIC_DRAW_COUNT);
   for (const id of s.relicChoices) {
     assert.ok(!s.relics.includes(id), '重置不会给到已拥有的遗物');
     assert.ok(!first.includes(id), '重置应换一批新选项');
   }
-  assert.equal(G.relicRerollCost(s), 45);
+  assert.equal(G.relicRerollCost(s), 9);
 
-  s.player.gold = 9;
+  s.player.gold = 2;
   const before = s.relicChoices.slice();
   assert.ok(G.rerollRelics(s).some((e) => e.type === 'deny'), '金币不够时拒绝重置');
   assert.deepEqual(s.relicChoices, before);
-  assert.equal(s.player.gold, 9, '拒绝时不能扣钱');
+  assert.equal(s.player.gold, 2, '拒绝时不能扣钱');
 
   grant(s, 'pawnTicket');
   G.offerRelics(s, []);
@@ -1591,7 +1549,7 @@ test('遗物重置：每批 25 金币起、每次 +20，典当票减 5 且不会
   s.player.gold = 20;
   G.rerollRelics(s);
   assert.equal(s.player.gold, 20);
-  assert.equal(G.relicRerollCost(s), 20);
+  assert.equal(G.relicRerollCost(s), 4);
 
   assert.deepEqual(G.rerollRelics(G.createRun('normal', 1)), [], '没有挂起的抽取时不能重置');
 });
@@ -1624,7 +1582,7 @@ test('战斗承伤遗物：荆棘甲固定减伤、龙鳞护符 +8 防御、玻�
   assert.equal(s.player.def, def0 + G.RELIC_WARD_DEF, '龙鳞护符应 +8 防御');
   assert.equal(G.forecast(s.player, m).take, raw() - 2, '防御加成已体现在每击伤害里，不再额外减免');
   grant(s, 'glassCannon');
-  assert.equal(s.player.atk, 5 + 6, '玻璃炮应 +6 攻击');
+  assert.equal(s.player.atk, 2 + 3, '玻璃炮应 +3 攻击');
   const f = G.forecast(s.player, m);
   assert.equal(f.take, Math.max(0, Math.round(raw() * 2) - 2), '玻璃炮承伤翻倍');
   mob.revealed = true; // 已探明：普通预演，偷袭的扣血不会干扰承伤对照
@@ -1729,12 +1687,12 @@ test('冲击波：炸弹连带摧毁周围陷阱并刷新数字', () => {
 
 test('补给遗物：铁胃 / 铸币印 / 深口袋 / 神恩', () => {
   const a = fresh('normal', 98);
-  a.player.hp = 10; G.usePotion(a);
-  assert.equal(a.player.hp, 10 + Math.ceil(32 * 0.3));
+  a.player.hp = 4; G.usePotion(a);
+  assert.equal(a.player.hp, 4 + Math.ceil(a.player.maxHp * G.BAL.potionPct));
   const b = fresh('normal', 98);
   grant(b, 'ironStomach');
-  b.player.hp = 10; G.usePotion(b);
-  assert.equal(b.player.hp, 10 + Math.ceil(32 * 0.38));
+  b.player.hp = 4; G.usePotion(b);
+  assert.equal(b.player.hp, 4 + Math.ceil(b.player.maxHp * 0.38));
 
   const c = arena(98);
   grant(c, 'mint');
@@ -1825,8 +1783,8 @@ test('血之契：攻击 +4、上限 −8、当前生命被夹住', () => {
   const hp0 = s.player.hp, max0 = s.player.maxHp, atk0 = s.player.atk;
   grant(s, 'bloodPact');
   assert.equal(s.player.atk, atk0 + 4);
-  assert.equal(s.player.maxHp, max0 - 8);
-  assert.equal(s.player.hp, Math.min(hp0, max0 - 8));
+  assert.equal(s.player.maxHp, Math.max(8, max0 - 8));
+  assert.equal(s.player.hp, Math.min(hp0, Math.max(8, max0 - 8)));
   assert.ok(s.player.hp > 0);
 });
 
@@ -2097,19 +2055,19 @@ test('钥匙守卫：攻击与炸弹两条路径都必定掉钥匙，不存在�
 test('炸弹对龙王造成固定伤害：炸不死只削血，炸得死就正常击杀', () => {
   const s = atFloor(G.createRun('normal', 303), 10);
   const boss = find(s, 'boss')[0];
-  boss.mob.hp = boss.mob.maxHp = 150;
+  boss.mob.hp = boss.mob.maxHp = G.BOMB_DAMAGE * 3;
   s.player.hp = s.player.maxHp = 99999;
   s.player.bombs = 9;
   G.setMode(s, 'bomb');
 
   const bom0 = s.player.bombs;
   G.tapTile(s, boss.i);
-  assert.equal(boss.mob.hp, 150 - G.BOMB_DAMAGE, '固定 60 点伤害，不随生命上限浮动');
+  assert.equal(boss.mob.hp, G.BOMB_DAMAGE * 2, '固定伤害，不随生命上限浮动');
   assert.equal(s.player.bombs, bom0 - 1);
   assert.equal(boss.used, false, '没炸死时龙王仍在');
   assert.equal(s.mode, 'explore');
 
-  for (let k = 0; k < 3 && boss.mob.hp > 0; k++) { G.setMode(s, 'bomb'); G.tapTile(s, boss.i); }
+  for (let k = 0; k < 4 && boss.mob.hp > 0; k++) { G.setMode(s, 'bomb'); G.tapTile(s, boss.i); }
   assert.equal(boss.mob.hp, 0, '固定伤害可以累计炸死龙王');
   assert.equal(boss.kind, 'chest', '炸死龙王后原位变成宝箱');
   assert.equal(s.bossDown, true, '炸死龙王同样解封阶梯');
@@ -2145,10 +2103,10 @@ test('炸弹对普通怪也只造成固定伤害', () => {
   assert.equal(mob.used, false, '血厚的普通怪一发炸不死');
   assert.equal(mob.mob.hp, 999 - G.bombDamage(s, mob.mob), '普通怪同样只吃固定伤害');
 
-  mob.mob.hp = 10;
+  mob.mob.hp = G.BOMB_DAMAGE;
   G.setMode(s, 'bomb');
   G.tapTile(s, mob.i);
-  assert.equal(mob.used, true, '血量低于伤害时照常一发带走');
+  assert.equal(mob.used, true, '血量不高于伤害时照常一发带走');
 });
 
 test('锻膛：炸弹击杀永久提高基础伤害，普攻击杀不涨', () => {
@@ -2267,10 +2225,10 @@ test('遗物商店：摆出三件按品级计价、点选购买、金币够随�
   assert.ok(G.eventBuy(s, t5.i, 'relic', 'whatever').some((e) => e.type === 'deny'), '集齐后拒绝');
 });
 
-test('旗数预算：上限＝难度基数，超限拒绝，拔旗后归还', () => {
+test('旗数预算：上限＝初始旗数，超限拒绝，拔旗后归还', () => {
   const s = fresh('normal', 21);
   const cap = G.flagCap(s);
-  assert.equal(cap, G.DIFFICULTIES.normal.flags, '开局上限就是难度基数');
+  assert.equal(cap, G.START_FLAGS, '开局上限就是初始旗数');
   const hidden = s.tiles.filter((t) => !t.revealed);
   assert.ok(hidden.length > cap, '暗格应多于旗数，预算才有约束力');
   for (const t of hidden.slice(0, cap)) G.toggleFlag(s, t.i);
@@ -2295,17 +2253,18 @@ test('旗数预算：上限＝难度基数，超限拒绝，拔旗后归还', ()
   assert.equal(G.flagCap(s), cap, '下行不改变上限');
 });
 
-test('旗子上限＝难度基数，且难度越高越少', () => {
+test('旗子上限与难度无关：三档都是同样的初始旗数', () => {
   const bases = {};
   for (const diff of ['easy', 'normal', 'hard']) {
-    bases[diff] = G.DIFFICULTIES[diff].flags;
+    bases[diff] = G.START_FLAGS;
     for (let seed = 1; seed <= 12; seed++) {
       const s = fresh(diff, seed);
       assert.equal(G.flagCap(s), bases[diff], `${diff} seed${seed} 上限恒定`);
       assert.ok(G.remainingThreats(s) > G.flagCap(s), `${diff} seed${seed} 威胁应多于旗子，插旗才需要取舍`);
     }
   }
-  assert.ok(bases.hard < bases.normal && bases.normal < bases.easy, '炼狱 < 深渊 < 地窖');
+  assert.equal(bases.hard, G.START_FLAGS, '炼狱不再单独扣旗');
+  assert.equal(bases.easy, bases.hard, '三档初始旗数一致');
 });
 
 test('商店旗囊：+1 上限，固定价，可反复购买', () => {
@@ -2365,7 +2324,7 @@ test('遗物旗手纹章：+3 上限，且出现在图鉴与抽取池中', () =>
 test('三条渠道可叠加，加成跨层保留而旗子每层收回', () => {
   const s = fresh('normal', 21);
   s.floor = 3; G.buildFloor(s); G.ensureBoard(s, 30);
-  const base = G.DIFFICULTIES.normal.flags;
+  const base = G.START_FLAGS;
   s.player.gold = 999;
   for (let k = 0; k < 4; k++) G.buy(s, 'pouch');
   const altar = find(s, 'altar')[0];
@@ -2405,7 +2364,7 @@ test('旗子加成封顶：祭坛加不满不消耗，放不下的旗子遗物�
 
   s.flagBonus = 60; // 旧存档或异常值也只按上限算
   assert.equal(G.flagBonusLeft(s), 0);
-  assert.equal(G.flagCap(s), G.DIFFICULTIES.normal.flags + G.FLAG_BONUS_CAP, '加成封顶');
+  assert.equal(G.flagCap(s), G.START_FLAGS + G.FLAG_BONUS_CAP, '加成封顶');
   const pool = G.relicPool(s).map((r) => r.id);
   assert.ok(!pool.includes('pennant') && !pool.includes('bannerBearer'), '放不下的旗子遗物不进池');
   assert.ok(pool.includes('whetstone'), '其他遗物不受影响');
@@ -3009,11 +2968,11 @@ test('血气方刚：生命精粹涨血上限会跟着涨攻击，血之契扣�
   const atk0 = s.player.atk, hp0 = s.player.maxHp;
   G.buy(s, 'elixir'); G.buy(s, 'elixir');
   assert.equal(s.player.maxHp, hp0 + 2 * G.SHOP_ELIXIR_HP);
-  assert.equal(s.player.atk, atk0 + Math.floor((hp0 + 2 * G.SHOP_ELIXIR_HP) / G.RELIC_VIGOR_STEP) - Math.floor(hp0 / G.RELIC_VIGOR_STEP));
+  assert.equal(s.player.atk, atk0 + Math.min(3, Math.floor((hp0 + 2 * G.SHOP_ELIXIR_HP) / G.RELIC_VIGOR_STEP)) - Math.min(3, Math.floor(hp0 / G.RELIC_VIGOR_STEP)), '血气方刚封顶 3 点');
   const atk1 = s.player.atk, hp1 = s.player.maxHp;
   grant(s, 'bloodPact');
   assert.equal(s.player.maxHp, hp1 - 8);
-  assert.equal(s.player.atk, atk1 + 4 - (Math.floor(hp1 / G.RELIC_VIGOR_STEP) - Math.floor((hp1 - 8) / G.RELIC_VIGOR_STEP)));
+  assert.equal(s.player.atk, atk1 + 4 - (Math.min(3, Math.floor(hp1 / G.RELIC_VIGOR_STEP)) - Math.min(3, Math.floor((hp1 - 8) / G.RELIC_VIGOR_STEP))));
 });
 
 test('生命精粹：永久 +10 生命上限并立即恢复，固定价', () => {
@@ -3087,6 +3046,7 @@ test('贪婪低语：只借本层 1 点防御，下行归还', () => {
   atFloor(s, 2);
   const altar = find(s, 'altar')[0];
   assert.ok(altar, '第 2 层应有祭坛');
+  s.player.def = 1;
   const def0 = s.player.def, gold0 = s.player.gold;
   G.altarChoose(s, altar.i, 'greed');
   assert.equal(s.player.def, def0 - 1);
@@ -3113,6 +3073,7 @@ test('贪婪低语：防御为 0 时拒绝，不白送金币也不消耗祭坛',
 
 test('贪婪低语：连借两层也不会变成永久防御损失', () => {
   const s = fresh('normal', 13);
+  s.player.def = 1;
   const def0 = s.player.def;
   for (const f of [2, 3]) {
     atFloor(s, f);
@@ -3166,28 +3127,22 @@ test('角斗士：场上仅 1 只存活怪物时攻击翻倍，预演与实际�
   assert.equal(G.atkOf(s), 10);
   put(5);
   assert.equal(G.visibleMobs(s), 1);
-  assert.equal(G.atkOf(s), 20, '仅 1 只时翻倍');
+  assert.equal(G.atkOf(s), 12, '仅 1 只时 +2');
   const evs = G.attack(s, 5);
   const combat = evs.find((e) => e.type === 'combat');
-  assert.equal(combat.deal, G.hitDamage(20, 2), '战斗按翻倍后的攻击结算');
+  assert.equal(combat.deal, G.hitDamage(12, 2), '战斗按加成后的攻击结算');
   put(6); put(8);
   assert.equal(G.visibleMobs(s), 2);
   assert.equal(G.atkOf(s), 10, '两只以上不再翻倍');
 });
 
-test('角斗士：永久攻击增益额外 +1，升级奖励面板仍记录本身数值', () => {
+test('角斗士：加攻不再有额外 +1，单怪时才是 +2', () => {
   const s = fresh('normal', 17);
   G.chooseTalent(s, 'gladiator');
   const p = s.player;
-  s.levelChoices = ['atk:common'];
-  const n = G.levelChoiceAmount('atk:common');
   const atk0 = p.atk;
-  G.chooseLevel(s, 'atk:common');
-  assert.equal(p.atk, atk0 + n + 1, '角斗士让升级奖励的攻击额外 +1');
-  assert.equal(s.levelTaken.atk, n, '累计面板记录的是升级奖励本身');
-  const atk1 = p.atk;
   grant(s, 'whetstone');
-  assert.equal(p.atk, atk1 + G.RELIC_WHETSTONE_ATK + 1, '遗物加攻同样额外 +1');
+  assert.equal(p.atk, atk0 + G.RELIC_WHETSTONE_ATK, '遗物加攻只按面板数值');
 });
 
 test('下楼清单：统计没拿的物品、没逛完的商店、没清的敌人', () => {
@@ -3439,4 +3394,39 @@ test('天赋与击杀回复可存档往返；老存档补默认值且不强制�
   assert.equal(old.player.killHeal, 0);
   assert.equal(old.stats.chests, 0);
   assert.equal(old.stats.chestRelics, 0);
+});
+
+test('叙事：三幕边界与纪事解锁', () => {
+  assert.deepEqual([1, 5, 10].map(G.actOf), [1, 1, 1], '1–10 层属第一幕');
+  assert.deepEqual([11, 15, 20].map(G.actOf), [2, 2, 2], '11–20 层属第二幕');
+  assert.deepEqual([21, 25, 30].map(G.actOf), [3, 3, 3], '21–30 层属第三幕');
+  assert.equal(G.loreUnlocked(0), 0, '没下过潜时没有章节');
+  assert.equal(G.loreUnlocked(1), 1);
+  assert.equal(G.loreUnlocked(10), 3);
+  assert.equal(G.loreUnlocked(29), 6);
+  assert.equal(G.loreUnlocked(30), G.LORE_CHAPTERS.length, '抵达渊心后全部解锁');
+  for (const c of G.LORE_CHAPTERS) {
+    assert.ok(Number.isInteger(c.at) && c.at >= 1 && c.at <= 30, `章节 ${c.id} 的解锁层应在 1–30`);
+  }
+});
+
+test('日志残页：第 10 层之前没有，之后按区带掉落且本局不重复', () => {
+  const s = fresh('normal', 7);
+  s.floor = 10;
+  s.logFound = [];
+  for (let k = 0; k < 20; k++) assert.equal(G.rollLogPage(s), null, '第 10 层不掉日志');
+  s.floor = 11;
+  let got = null;
+  for (let k = 0; k < 400 && !got; k++) got = G.rollLogPage(s);
+  assert.ok(got, '第 11 层有概率出');
+  assert.equal(G.LOG_PAGES.find((p) => p.id === got).zone, 'seal', '第 11 层只出封印层那几页');
+  s.logFound = G.logPagesOf('seal').map((p) => p.id);
+  for (let k = 0; k < 20; k++) assert.equal(G.rollLogPage(s), null, '本局集齐后不再给重复页');
+  s.floor = 30;
+  s.logFound = [];
+  assert.equal(G.rollLogPage(s), 'eye19', '渊心必出最后一页');
+  assert.equal(G.logZoneOf(13), 'seal');
+  assert.equal(G.logZoneOf(14), 'salt');
+  assert.equal(G.logZoneOf(27), 'time');
+  assert.equal(G.logZoneOf(30), 'eye');
 });

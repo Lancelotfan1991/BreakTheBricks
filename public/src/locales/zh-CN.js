@@ -11,7 +11,6 @@ export default {
   'difficulty.normal.tag': '标准',
   'difficulty.hard.name': '炼狱',
   'difficulty.hard.tag': '噩梦',
-  'difficulty.flags': '初始旗 {n} 面',
 
   // ---------- 主题区域 ----------
   'theme.inferno.name': '灼热地狱',
@@ -559,7 +558,8 @@ export default {
   'log.healer.brew': '医者调配了一瓶治疗药水，已放入背包。',
   'log.flask.drop': '猎手水囊里又接满了一瓶药水。',
   'log.no.gold': '金币不够。',
-  'log.buy': '购入 {item}（-{price} 金币）。',
+  'log.no.stock': '这家店没有更多存货了。',
+'log.buy': '购入 {item}（-{price} 金币）。',
   'log.altar.no.blood': '你的血不够献祭了。',
   'log.altar.no.def': '你的甲胄已经薄无可薄。',
   'log.altar.blood': '祭坛饮下你的血，刀刃变得饥渴。攻击 +{n}。',
@@ -637,7 +637,7 @@ export default {
   'ui.board.pos': '第{row}行第{col}列 {label}',
   'ui.board.stats': '生命{hp} 攻击{atk} 防御{def}',
   'ui.board.locked': '（上锁）',
-  'ui.hud.depth': 'DEPTH {n} / {max}',
+  'ui.hud.depth': 'DEPTH {n}',
   'ui.hud.depth.short': 'DEPTH {n}',
   'ui.hud.atk': '攻击 {atk}',
   'ui.hud.atk.double': '攻击 {atk}（基础 {base}，场上只剩 1 只怪物，翻倍）',
@@ -800,16 +800,15 @@ export default {
   'log.event.soldout': '这件已经卖空了，下一层的新事件格才会补货。',
 
   // ---------- 玩法说明 ----------
-  'ui.help.flagSep': ' / ',
   'ui.help.title': '玩法说明',
-  'ui.help.sub': '30 层 · 每 10 层一位首领。',
+  'ui.help.sub': '越往下越深 · 每 10 层一位首领。',
   'ui.help.num.h': '数字的含义',
   'ui.help.num.p1': '空地上的数字 = 周围 8 格中尚未探明的威胁数（怪物 + 陷阱 + 守卫 + 首领）。威胁被探明或清除后数字会减小，减到 0 显示一个暗色的 0。被探明的怪物不再计入周围数字。',
   'ui.help.num.p2': '首次点击永远安全，并展开一片安全区。顺带露出的宝箱与药水需要再点一下才拾取。',
   'ui.help.ops.h': '三种操作',
   'ui.help.ops.p': '<b>探索</b>：点击砖块。翻到怪物会被偷袭，先吃一次「攻击 − 你的防御」，并进入无法回避的战斗。<br>\n      <b>标记</b>：切到标记模式，或长按 / 右键插旗；按钮右上角是剩余旗数，上限很小（{flagBases}）。<br>\n      插旗格可以直接点开。点击已探明的数字格，若周围旗数正好等于数字，其余暗格一次性安全展开。<br>\n      <b>详情</b>：长按已现身的怪物或图腾，可以查看它的攻击、防御与特殊机制。',
   'ui.help.cap.h': '抬高旗子上限',
-  'ui.help.cap.p1': '旗子上限 = 难度基数 + 成长加成，开局只有 {flagBases} 面。神龛<b>旗囊</b> +1（每格限 1）、祭坛<b>旗帜祝福</b> +{altar}、遗物<b>旗手纹章</b> +{relic}，成长加成最多 +{flagCap}。',
+  'ui.help.cap.p1': '旗子上限 = 初始 {flags} 面 + 成长加成。神龛<b>旗囊</b> +1（每格限 1）、祭坛<b>旗帜祝福</b> +{altar}、遗物<b>旗手纹章</b> +{relic}，成长加成最多 +{flagCap}。',
   'ui.help.cap.p2': '加成整局生效；每层结束时旗子全部收回，重新分配。',
   'ui.help.combat.h': '战斗与成长',
   'ui.help.combat.p': '你<b>先出手</b>。每击伤害 = 攻击 − 对方防御（至少 1）。击杀获得经验与金币：升级涨属性，金币可在事件格换补给。普通遭遇的必死一击会被拦下；偷袭战无路可退。',
@@ -826,7 +825,7 @@ export default {
   'ui.help.ambush.p2': '偷袭的那一口可能致命。战斗里仍可使用药水与炸弹。',
   'ui.help.ambush.p3': '卷轴探明、完全识破掀开的怪物，以及点开已探明的怪物，都走普通预演，可以「再想想」。首领不偷袭。',
   'ui.help.machine.h': '主题区域与地城结构',
-  'ui.help.machine.themes': '30 层分 <b>{acts}</b> 个区域，每 10 层一换。<b>第 1 区是常规探索</b>；击破第 10 / 20 层的 Boss 后，从两个主题里为下一区选一个，选中后这 10 层一直沿用。第 2 区固定是<b>灼热地狱 / 图腾遗迹</b>二选一；第 3 区给你第 2 区没选的那个，外加<b>寂静墓园</b>。主题只改变压力来源，不改变规则：所有数字仍然只数未探明的威胁。',
+  'ui.help.machine.themes': '地城分 <b>{acts}</b> 个区域，每 10 层一换。<b>第 1 区是常规探索</b>；击破每区末尾的 Boss 后，从两个主题里为下一区选一个，选中后这 10 层一直沿用。第 2 区固定是<b>灼热地狱 / 图腾遗迹</b>二选一；第 3 区给你第 2 区没选的那个，外加<b>寂静墓园</b>。主题只改变压力来源，不改变规则：所有数字仍然只数未探明的威胁。',
   'ui.help.machine.wall': '<b>石墙</b>：第 {wallMin} 层起，普通层会有一簇 <b>{wallCount}–{wallCountMax} 块</b>连在一起的石墙，看得见但拆不开。相邻的非墙格<b>全部探明</b>后才能拆，炸弹可以直接轰开。石墙不是威胁：不参与数字，插旗无效，火也烧不到它。',
   'ui.help.machine.fire': '<b>灼热地狱</b>：区内普通层铺 <b>1–4 片</b>火场（横条、竖条或 3×3），越深片数越多，同层最多 <b>{fireCap}</b> 格。亲手踩开燃烧的砖会被灼烧 <b>{fireBase} + {fireF}×深度 − 防御/2</b> 点，这格火随即熄灭；卷轴、快速展开与完全识破不算落脚。火每 <b>{hazardTick}</b> 次操作往相邻暗格爬一格。Boss 层不铺火。',
   'ui.help.machine.totem': '<b>图腾遗迹</b>：区内非 Boss 层按<b>魔法 → 死亡 → 召唤</b>轮换一座图腾，Boss 层三座齐上。<b>魔法图腾</b>每 <b>{hazardTick}</b> 次操作造成 <b>{totemBase} + {totemF}×深度</b> 点伤害（无视防御），发作 <b>{totemCharges}</b> 次后熄灭，炸不掉。<b>死亡图腾</b>让本层全体怪物攻击 <b>+深度/{deathAtkStep}（向上取整）</b>、防御 <b>+深度/{deathDefStep}（向上取整）</b>，炸弹可毁。<b>召唤图腾</b>每 <b>{hazardTick}</b> 次操作召来一只精锐，最多 <b>{summonCharges}</b> 只，炸弹可毁；召来的精锐落在已探明的空格上，只给经验金币，不掉钥匙与遗物。',
@@ -842,7 +841,7 @@ export default {
   'ui.help.build.p2': '<b>体魄流</b>：把血厚换成战力。<b>生命精粹</b>、<b>血气方刚</b>、<b>反震甲</b>、<b>层岩誓约</b>。',
   'ui.help.build.p3': '两条轴都<b>不改变信息量</b>：不自动标雷、不透视威胁，战斗预演的数字永远等于实际结算。',
   'ui.help.goal.h': '目标',
-  'ui.help.goal.p': '每层找到<b>下行阶梯</b>；第 2 层起需要钥匙，钥匙由<b>钥匙守卫</b>把着。第 10、20、30 层由<b>区域首领</b>镇守，击败后本层阶梯才解封。生命归零则本局结束。',
+  'ui.help.goal.p': '每层找到<b>下行阶梯</b>；第 2 层起需要钥匙，钥匙由<b>钥匙守卫</b>把着。每 10 层由<b>区域首领</b>镇守，击败后本层阶梯才解封。生命归零则本局结束。',
   'ui.help.relic.h': '遗物',
   'ui.help.relic.p': '第 2 层起，每 {every} 层的<b>钥匙守卫</b>倒下后留下三件遗物，第 10、20 层的首领也会掉落——拾取后才<b>三选一</b>。<b>遗物商店</b>按品级卖：普通 {pCommon} / 稀有 {pRare} / 史诗 {pEpic}。不满意这批可以付费<b>重置</b>：{reroll} 金币起，每次涨价 {rerollStep}。池共 {total} 件，一局拿不满。',
   'ui.help.legend.h': '图鉴',
@@ -889,7 +888,7 @@ export default {
   'ui.help.lg.stairs.t': '下行阶梯',
   'ui.help.lg.stairs.d': '找到它即可下一层；普通层要持有钥匙，首领层的封印由首领本尊镇着',
   'ui.help.lg.dragon.t': '区域首领',
-  'ui.help.lg.dragon.d': '第 10、20、30 层各有一位：第 10 层是深渊龙王，之后随主题换成焰狱魔君、图腾巨像或墓园君主。一进入这层就现身，击败后本层阶梯解封，第 30 层的首领倒下即通关。顶部血条显示它的生命与攻击',
+  'ui.help.lg.dragon.d': '每 10 层有一位：第一位是深渊龙王，之后随主题换成焰狱魔君、图腾巨像或墓园君主。一进入这层就现身，击败后本层阶梯解封；最深处那一位倒下，这趟远征就结束了。顶部血条显示它的生命与攻击',
 
   // ---------- 暂停菜单 ----------
   'ui.menu.title': '暂停',
@@ -944,4 +943,123 @@ export default {
   'ui.toast.totem.break': '图腾被炸毁',
   'ui.toast.summon': '召唤图腾召来一只精锐',
   'ui.toast.theme': '主题已选定 · {name}',
+
+// ---------- 叙事：三幕 / 旅途纪事 / 冒险者 ----------
+'act.1.name': '第一幕 · 裂缝之下',
+'act.1.line': '矿道尽头传来潮声。七年了，低语第一次离得这么近。',
+'act.2.name': '第二幕 · 静默会废墟',
+'act.2.line': '钟楼早已哑了。你踩过的每一块盐砖，都曾是封住源头的封印。',
+'act.3.name': '第三幕 · 无光海沟',
+'act.3.line': '时间开始倒流。你听见自己的心跳，从很深的地方传回来。',
+'act.final.name': '终幕 · 渊心',
+'act.final.line': '门后没有怪物，只有一颗睁开的眼。',
+
+'ui.btn.lore': '日志',
+'ui.lore.title': '日志残页',
+'ui.lore.sub': '已收 {n}/{total} 页 · 前两批远征者留下的东西',
+
+'ui.lore.locked': '尚未找到',
+'ui.lore.hint': '继续往下走，也许还有别的页。',
+'ui.menu.lore.name': '日志残页',
+'ui.menu.lore.desc': '已收 {n}/{total} 页',
+
+
+'talent.gladiator.who': '卡尔·铁誓',
+'talent.gladiator.story': '斗兽场冠军；城破那天，他把奖杯熔成了剑。',
+'talent.brawler.who': '灰',
+'talent.brawler.story': '没有名字的佣兵；每活过一层，就在手臂上刻一道。',
+'talent.treasureHunter.who': '薇拉·铜铃',
+'talent.treasureHunter.story': '替静默会回收圣物的掮客；她的妹妹在第二批远征队里。',
+'talent.healer.who': '塞勒涅',
+'talent.healer.story': '静默会最后的执灯人；她的药瓶里装的是「静默」。',
+
+// ---------- 日志残页 ----------
+'log.page.found': '你在遗体上找到一页被水泡软的日志。',
+'ui.log.locked': '尚未找到',
+'ui.log.locked.hint': '继续往下走',
+'ui.log.back': '返回残页',
+
+'logzone.seal': '封印层',
+'logzone.salt': '盐海',
+'logzone.star': '星铁带',
+'logzone.bone': '龙骨巢',
+'logzone.trench': '无光海沟',
+'logzone.time': '时间坟场',
+'logzone.eye': '渊心',
+
+'log.seal1.title': '第七道盐线',
+'log.seal1.from': '静默会 · 没来得及署名的修士',
+'log.seal1.body': '盐线断了三根。我们没来得及补第四根，钟就哑了。如果你读到这页，别学我们留在原地——继续往下走，别回头数盐线。',
+
+'log.seal2.title': '钟的用法',
+'log.seal2.from': '静默会 · 执钟人',
+'log.seal2.body': '钟不是敲给神听的，是敲给自己听的。听得见的人还有救；听不见的人，已经开始替它说话了。',
+
+'log.seal3.title': '名单',
+'log.seal3.from': '静默会 · 记录官',
+'log.seal3.body': '所有下潜者的名字都抄在这页背面，然后埋在盐里。名字被念到，就会被找到——所以千万别念。也别翻开背面。',
+
+'log.salt4.title': '渡船',
+'log.salt4.from': '第二批 · 摆渡记录',
+'log.salt4.body': '摆渡人不收金币，只收名字。我们给了他三个假名，他让我们上了船。回程的时候，他问我们要真名。',
+
+'log.salt5.title': '补给',
+'log.salt5.from': '第二批 · 后勤清单',
+'log.salt5.body': '第七天：盐剩四袋。第九天：盐剩一袋。第十天：没有盐了，大家开始听见水声。——给后面的人：多带盐。',
+
+'log.salt6.title': '给姐姐',
+'log.salt6.from': '薇拉的妹妹',
+'log.salt6.body': '姐，如果你看到这页，说明你也下来了。别找我。这里的路会记住脚印，你走得越多，它越知道你在哪。',
+
+'log.star7.title': '会做梦的铁',
+'log.star7.from': '远征队 · 学者',
+'log.star7.body': '星铁在夜里会变温，像里面有什么在翻身。我们把它锁进箱子，第二天箱子里多了一只耳朵。',
+
+'log.star8.title': '锻造记录',
+'log.star8.from': '霍恩的师兄',
+'log.star8.body': '用星铁打的剑，用久了会在梦里教你招式。醒来你会发现，那些招式你从来没学过，也忘不掉。',
+
+'log.star9.title': '样本七号',
+'log.star9.from': '远征队 · 学者',
+'log.star9.body': '第七块样本长出了一只眼。它不眨，也不看我——它在看我的身后。',
+
+'log.bone10.title': '龙的胃',
+'log.bone10.from': '第一批 · 猎人',
+'log.bone10.body': '龙不吃人。它把人含在嘴里，等你自己说出来。说什么都行，别说你的名字。',
+
+'log.bone11.title': '第二十层',
+'log.bone11.from': '第一批 · 幸存者',
+'log.bone11.body': '我们在这里第一次看见它，然后转身就跑，一直跑回十九层。第二天早上，我们还在第二十层。',
+
+'log.bone12.title': '骨还在长',
+'log.bone12.from': '第一批 · 猎人',
+'log.bone12.body': '龙骨每年长一寸。我们进来的时候是三十丈，现在是三十一丈。它在等什么长出来。',
+
+'log.trench13.title': '节目单',
+'log.trench13.from': '白骨剧院 · 无署名',
+'log.trench13.body': '今晚演出《第三批下潜》。主演：你。观众席是空的，但掌声很响。',
+
+'log.trench14.title': '无面者',
+'log.trench14.from': '摆渡人（口述，别人代写）',
+'log.trench14.body': '他们没有脸，因为脸被收走了。你问收去哪了？收去做灯了——这里的光，都是脸在烧。',
+
+'log.trench15.title': '回声',
+'log.trench15.from': '第三批 · 某人的记录',
+'log.trench15.body': '我听见自己的声音从前面传来。可我没说话。我又听了一遍，这次它在叫我往回走。',
+
+'log.time16.title': '倒悬的钟',
+'log.time16.from': '时间坟场 · 无名',
+'log.time16.body': '敲一下，退一格。敲两下，退回昨天。敲三下，你会看见敲钟的人——他和你长得一样。',
+
+'log.time17.title': '第四十七个早晨',
+'log.time17.from': '第三批 · 迷失者',
+'log.time17.body': '今天是我在第二十七层的第四十七个早晨。我记得每一次日出，因为我每次都从同一个梦里醒来。',
+
+'log.time18.title': '怀表雨',
+'log.time18.from': '时间坟场 · 拾荒者',
+'log.time18.body': '天上落表，全停在三点零七分。我捡了一块，它开始走——秒针往回走。',
+
+'log.eye19.title': '最后一页',
+'log.eye19.from': '字迹和你一模一样',
+'log.eye19.body': '「我到了。它没有攻击我。它只是看着我，像在等我先开口。」——笔迹是你的。你还没写，它已经在这里了。',
 };

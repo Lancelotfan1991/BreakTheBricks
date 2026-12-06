@@ -23,6 +23,22 @@ export const themeOf = (s) => (s.actThemes && s.actThemes[actOf(s.floor)]) || nu
 export const themeAt = (s, f) => (s.actThemes && s.actThemes[actOf(f)]) || null;
 export const themeName = (id) => tr('theme.' + id + '.name');
 export const themeDesc = (id) => tr('theme.' + id + '.desc');
+// ---------- 叙事：三幕 / 旅途纪事 ----------
+// 每一幕的地脉主题不同，但真正变化的是「源」渗出来的症状（热 / 注视 / 回收）。
+export const actTitle = (f) => 'act.' + actOf(f) + '.name';
+export const actLine = (f) => 'act.' + actOf(f) + '.line';
+// 旅途纪事按「抵达过的最深层」逐章解锁：1 / 3 / 10 / 11 / 20 / 25 / 30
+export const LORE_CHAPTERS = [
+  { id: 1, at: 1 },
+  { id: 2, at: 3 },
+  { id: 3, at: 10 },
+  { id: 4, at: 11 },
+  { id: 5, at: 20 },
+  { id: 6, at: 25 },
+  { id: 7, at: 30 },
+];
+export const loreUnlocked = (deep) => LORE_CHAPTERS.filter((c) => (deep || 0) >= c.at).length;
+
 export const themeIcon = (id) => (id === 'inferno' ? 'flame' : id === 'totem' ? 'totem' : 'skull');
 // 第二区固定「火 / 图腾」二选一；第三区给第二区没选的那个 + 墓园。
 export function themePairFor(s, act) {
@@ -33,30 +49,32 @@ export function themePairFor(s, act) {
 
 // gold 是开局金币：第一层必定落一个消耗品商店（见 planEvents），而第 1 层的
 // 消耗品单价被深度折扣压到 20，所以三档难度开局都至少买得起一件。
+// 初始旗数与难度无关：三档都是 3 面，难度只调威胁/数值
+export const START_FLAGS = 3;
 export const DIFFICULTIES = {
-  easy: { id: 'easy', threat: 0.78, power: 0.61, loot: 1.35, hp: 38, gold: 40, potions: 2, flags: 4 },
-  normal: { id: 'normal', threat: 1, power: 0.71, loot: 1, hp: 32, gold: 30, potions: 2, flags: 3 },
-  hard: { id: 'hard', threat: 1.22, power: 0.72, loot: 0.8, hp: 28, gold: 20, potions: 2, flags: 2 },
+  easy: { id: 'easy', threat: 0.78, power: 0.80, loot: 1.35, hp: 12, gold: 8, potions: 2 },
+  normal: { id: 'normal', threat: 1, power: 0.98, loot: 1, hp: 10, gold: 6, potions: 2 },
+  hard: { id: 'hard', threat: 1.22, power: 1.08, loot: 0.8, hp: 8, gold: 5, potions: 1 },
 };
 export const difficultyName = (d) => tr('difficulty.' + d.id + '.name');
 export const difficultyTag = (d) => tr('difficulty.' + d.id + '.tag');
 
 // 两条构筑轴：推理流把「插对的旗」换成战力，体魄流把「生命上限」换成战力。
 // 所有加成都是确定性的加减，预演数字仍然等于实际结算。
-export const SHOP_ELIXIR_HP = 10;
-export const BOMB_DAMAGE = 60;         // 炸弹基础固定伤害：前期杂兵一发带走，后期精英与龙王炸不死
+export const SHOP_ELIXIR_HP = 3;
+export const BOMB_DAMAGE = 6;         // 炸弹基础固定伤害：前期杂兵一发带走，后期精英与龙王炸不死
 export const SOLVE_DEF_CUT = 1;        // 识破基础收益：本层全体怪物防御 −1
-export const SOLVE_FLAG_GOLD = 4;      // 每面插对的旗换 4 金币
-export const SOLVE_PERFECT_XP = 15;    // 剩余威胁全部插旗（完美识破）的额外经验
-export const RELIC_SIEGE_CAP = 4;      // 破阵：旗帜换防御削减的上限
-export const RELIC_MORALE_CAP = 4;     // 夺气：旗帜换攻击削减的上限
-export const RELIC_MIND_XP = 50;       // 全识：完美识破的额外经验
-export const RELIC_MIND_DEF = 2;       // 全识：完美识破再削防御
-export const RELIC_SURVEY_CAP = 4;     // 测绘师：卷轴探明威胁换攻击的上限
-export const RELIC_VIGOR_STEP = 12;    // 血气方刚：每 12 点生命上限换 1 攻击
-export const RELIC_RECOIL = 3;         // 反震甲：每次被反击反弹的伤害
+export const SOLVE_FLAG_GOLD = 2;      // 每面插对的旗换 4 金币
+export const SOLVE_PERFECT_XP = 3;    // 剩余威胁全部插旗（完美识破）的额外经验
+export const RELIC_SIEGE_CAP = 2;      // 破阵：旗帜换防御削减的上限
+export const RELIC_MORALE_CAP = 2;     // 夺气：旗帜换攻击削减的上限
+export const RELIC_MIND_XP = 10;       // 全识：完美识破的额外经验
+export const RELIC_MIND_DEF = 1;       // 全识：完美识破再削防御
+export const RELIC_SURVEY_CAP = 2;     // 测绘师：卷轴探明威胁换攻击的上限
+export const RELIC_VIGOR_STEP = 4;    // 血气方刚：每 12 点生命上限换 1 攻击
+export const RELIC_RECOIL = 2;         // 反震甲：每次被反击反弹的伤害
 export const STRATA_DEF = 1;           // 层岩誓约：每下行一层的防御成长
-export const STRATA_HP = 3;            // 层岩誓约：每下行一层的生命上限成长
+export const STRATA_HP = 1;            // 层岩誓约：每下行一层的生命上限成长
 
 // ---------- 地城机关 ----------
 // 机关是叠加在地板之上的额外层级：不替代格子内容，也不改变「数字只数威胁」的规则。
@@ -83,14 +101,14 @@ export const WALL_MAX = 5;
 // 石墙暂时下线：它挡路又会吃掉可推理的格子，玩家反馈「干扰推理」。
 // 机制代码保留（地图生成、拆除、炸弹轰开、帮助页都有开关），重新设计后再打开。
 export const RULES = { walls: false };
-export const FIRE_BASE = 3;            // 火焰：基础灼烧
-export const FIRE_F = 1.5;             // 火焰：每点深度的加成
+export const FIRE_BASE = 1;            // 火焰：基础灼烧
+export const FIRE_F = 0.15;            // 火焰：每点深度的加成
 export const FIRE_CAP = 12;            // 同层同时燃烧的格数上限
 // 灼热地狱：区内第 d 层铺几片火（Boss 层不铺）。越深铺得越多，但总格数受 FIRE_CAP 约束。
 export const INFERNO_FIRE_PATCHES = [1, 1, 2, 2, 3, 3, 3, 4, 4, 0];
 export const TOTEM_MAGIC_CHARGES = 6;  // 魔法图腾的脉冲次数
-export const TOTEM_MAGIC_BASE = 3;     // 魔法图腾：每次脉冲的基础伤害
-export const TOTEM_MAGIC_F = 1.2;      // 魔法图腾：每点深度的加成
+export const TOTEM_MAGIC_BASE = 1;     // 魔法图腾：每次脉冲的基础伤害
+export const TOTEM_MAGIC_F = 0.12;     // 魔法图腾：每点深度的加成
 export const TOTEM_DEATH_ATK_STEP = 5; // 死亡图腾：每 5 深度 +1 怪物攻击
 export const TOTEM_DEATH_DEF_STEP = 6; // 死亡图腾：每 6 深度 +1 怪物防御
 export const SUMMON_TOTEM_CHARGES = 3; // 召唤图腾：最多召唤 3 只精锐
@@ -113,16 +131,16 @@ export function shopDepthMult(f) {
 }
 // 基准单价（第 SHOP_PRICE_FULL_FLOOR 层及以后的实际价格）。
 export const SHOP = [
-  { id: 'potion', icon: 'potion', base: 50 },
-  { id: 'whet', icon: 'sword', base: 100 },
-  { id: 'plate', icon: 'shield', base: 100 },
-  { id: 'elixir', icon: 'flask', base: 100 },
-  { id: 'pouch', icon: 'flag', base: 100 },
-  { id: 'scroll', icon: 'scroll', base: 50 },
-  { id: 'bomb', icon: 'bomb', base: 50 },
+  { id: 'potion', icon: 'potion', base: 10 },
+  { id: 'whet', icon: 'sword', base: 20 },
+  { id: 'plate', icon: 'shield', base: 20 },
+  { id: 'elixir', icon: 'flask', base: 20 },
+  { id: 'pouch', icon: 'flag', base: 20 },
+  { id: 'scroll', icon: 'scroll', base: 10 },
+  { id: 'bomb', icon: 'bomb', base: 10 },
 ];
 // 遗物按品级定价：遗物商店会亮出具体一件，购买前就知道品级与价格。
-export const RELIC_PRICE = { common: 100, rare: 150, epic: 200 };
+export const RELIC_PRICE = { common: 25, rare: 35, epic: 50 };
 const SHOP_PARAMS = { elixir: { hp: SHOP_ELIXIR_HP }, bomb: { dmg: BOMB_DAMAGE } };
 export const shopName = (it) => tr('shop.' + it.id + '.name');
 export const shopDesc = (it, s) => {
@@ -199,6 +217,54 @@ export const mobFlavor = (m) => tr('mob.' + m.id + '.flavor');
 export const raceName = (id) => tr('race.' + id);
 export const mobRace = (m) => (m && RACES.includes(m.race) ? raceName(m.race) : '');
 
+// ---------- 日志残页：前两批远征者留下的东西 ----------
+// 第 10 层之后，每下一层都有概率在一具遗体上捡到一页；每个区带掉落池不同。
+export const LOG_FROM = 11;
+export const LOG_CHANCE = 0.45;
+export const LOG_ZONES = [
+  { id: 'seal', from: 11, to: 13 },
+  { id: 'salt', from: 14, to: 16 },
+  { id: 'star', from: 17, to: 19 },
+  { id: 'bone', from: 20, to: 22 },
+  { id: 'trench', from: 23, to: 26 },
+  { id: 'time', from: 27, to: 29 },
+  { id: 'eye', from: 30, to: 30 },
+];
+export const logZoneOf = (f) => (LOG_ZONES.find((z) => f >= z.from && f <= z.to) || LOG_ZONES[0]).id;
+export const LOG_PAGES = [
+  { id: 'seal1', zone: 'seal' },
+  { id: 'seal2', zone: 'seal' },
+  { id: 'seal3', zone: 'seal' },
+  { id: 'salt4', zone: 'salt' },
+  { id: 'salt5', zone: 'salt' },
+  { id: 'salt6', zone: 'salt' },
+  { id: 'star7', zone: 'star' },
+  { id: 'star8', zone: 'star' },
+  { id: 'star9', zone: 'star' },
+  { id: 'bone10', zone: 'bone' },
+  { id: 'bone11', zone: 'bone' },
+  { id: 'bone12', zone: 'bone' },
+  { id: 'trench13', zone: 'trench' },
+  { id: 'trench14', zone: 'trench' },
+  { id: 'trench15', zone: 'trench' },
+  { id: 'time16', zone: 'time' },
+  { id: 'time17', zone: 'time' },
+  { id: 'time18', zone: 'time' },
+  { id: 'eye19', zone: 'eye' },
+];
+export const logPagesOf = (zone) => LOG_PAGES.filter((p) => p.zone === zone);
+// 掉一页：只看当前层、当前区带的池子，本局不重复；最后一层必出一页
+export function rollLogPage(s) {
+  if (s.floor < LOG_FROM) return null;
+  const zone = logZoneOf(s.floor);
+  const found = new Set(s.logFound || []);
+  const pool = logPagesOf(zone).filter((p) => !found.has(p.id));
+  if (!pool.length) return null;
+  const chance = s.floor >= 30 ? 1 : LOG_CHANCE;
+  if (rand(s) > chance) return null;
+  return pool[Math.floor(rand(s) * pool.length)].id;
+}
+
 // ---------- 遗物 ----------
 // 设计红线：遗物只改变「代价与收益」，不改变「信息量」——不自动标雷、不透视威胁，
 // 战斗全程保持确定性（无命中 / 暴击 / 浮动），预演数字永远等于实际结算。
@@ -222,49 +288,49 @@ export const ALTAR_FLAG_BONUS = 2;
 // 旗子成长加成封顶：没有这个上限，金币够多就能一路加下去，旗数迟早超过单层威胁总量。
 // +9 配合难度基数得到 13/12/11 面，深渊与炼狱仍低于各层威胁数；地窖从第 4 层起会追平或略超。
 export const FLAG_BONUS_CAP = 9;
-export const RELIC_TALLY_XP = 5;        // 结绳：每面插对的旗换经验
-export const RELIC_TRAP_FLAG_GOLD = 8;  // 拾荒爪：每面插对的陷阱换金币
+export const RELIC_TALLY_XP = 2;        // 结绳：每面插对的旗换经验
+export const RELIC_TRAP_FLAG_GOLD = 2;  // 拾荒爪：每面插对的陷阱换金币
 export const RELIC_CHRONICLE_HEAL = 0.15; // 编年史：完美识破回复生命上限的 15%
-export const RELIC_HEART_GAIN = 2;      // 噬心：每次击杀的生命上限成长
-export const RELIC_HEART_CAP = 10;      // 噬心：击杀累积的次数上限
+export const RELIC_HEART_GAIN = 1;      // 噬心：每次击杀的生命上限成长
+export const RELIC_HEART_CAP = 6;      // 噬心：击杀累积的次数上限
 export const RELIC_PAINT_ATK = 2;       // 战纹：攻击加成
-export const RELIC_PAINT_HP = 4;        // 战纹：生命上限代价
+export const RELIC_PAINT_HP = 3;        // 战纹：生命上限代价
 export const RELIC_WHETSTONE_ATK = 1;   // 磨刀石：永久攻击
-export const RELIC_RIB_DEF = 2;         // 护心骨：永久防御
-export const RELIC_BLOOD_SAC_HP = 8;    // 血囊：永久生命上限
-export const RELIC_SPIKED_THORNS = 2;   // 尖甲：反弹伤害
+export const RELIC_RIB_DEF = 1;         // 护心骨：永久防御
+export const RELIC_BLOOD_SAC_HP = 3;    // 血囊：永久生命上限
+export const RELIC_SPIKED_THORNS = 1;   // 尖甲：反弹伤害
 export const RELIC_PENNANT_FLAGS = 2;   // 号旗：旗子上限
-export const RELIC_LOOT_SACK_GOLD = 3;  // 战利品袋：每次击杀额外金币
-export const RELIC_POWDER_DMG = 30;     // 火药桶：炸弹伤害 +30
+export const RELIC_LOOT_SACK_GOLD = 1;  // 战利品袋：每次击杀额外金币
+export const RELIC_POWDER_DMG = 6;     // 火药桶：炸弹伤害 +30
 export const RELIC_BLAST_MUL = 2;       // 烈性炸药：炸弹伤害翻倍
 export const RELIC_SIEGE_MUL = 2;       // 破城雷管：对精英与龙王的炸弹伤害翻倍
 export const RELIC_FUSE_XP = 0.5;       // 引信：炸弹击杀额外经验
-export const RELIC_FORGE_GROW = 5;      // 锻膛：每次炸弹击杀，炸弹基础伤害永久 +5
-export const RELIC_BOMB_CACHE = 6;      // 军械箱：获得时立刻补充 6 枚炸弹
-export const RELIC_REROLL_BASE = 25;    // 遗物重置：本批首次重置的金币
-export const RELIC_REROLL_STEP = 20;    // 遗物重置：每次重置的涨价
-export const RELIC_REROLL_DISCOUNT = 25;// 典当票：每批首次重置直接免费（等于基础价）
+export const RELIC_FORGE_GROW = 1;      // 锻膛：每次炸弹击杀，炸弹基础伤害永久 +5
+export const RELIC_BOMB_CACHE = 2;      // 军械箱：获得时立刻补充 6 枚炸弹
+export const RELIC_REROLL_BASE = 5;    // 遗物重置：本批首次重置的金币
+export const RELIC_REROLL_STEP = 4;    // 遗物重置：每次重置的涨价
+export const RELIC_REROLL_DISCOUNT = 5;// 典当票：每批首次重置直接免费（等于基础价）
 export const RELIC_RATION_HEAL = 0.1;   // 干粮：下行额外回复
-export const RELIC_TORCH_GOLD = 15;     // 火把：炸弹清除目标的额外金币
+export const RELIC_TORCH_GOLD = 4;     // 火把：炸弹清除目标的额外金币
 export const RELIC_TORCH_SHOP = 0.5;    // 火把：炸弹售价倍率
-export const RELIC_WARD_DEF = 8;        // 龙鳞护符：防御
-export const RELIC_ELITE_DMG = 100;     // 破守者：对钥匙守卫与龙王的伤害加成
+export const RELIC_WARD_DEF = 2;        // 龙鳞护符：防御
+export const RELIC_ELITE_DMG = 3;     // 破守者：对钥匙守卫与龙王的伤害加成
 export const RELIC_TRAP_MUL = 0.5;      // 钉底靴：陷阱伤害倍率
-export const RELIC_PLATE_STEP = 40;     // 骨甲：每 40 生命上限换 1 点固定减伤
-export const RELIC_PLATE_CAP = 4;       // 骨甲：固定减伤上限
-export const RELIC_VOW_HP = 30;         // 静默誓约：生命上限加成
-export const RELIC_VOW_DEF = 3;         // 静默誓约：防御加成
+export const RELIC_PLATE_STEP = 10;     // 骨甲：每 40 生命上限换 1 点固定减伤
+export const RELIC_PLATE_CAP = 2;       // 骨甲：固定减伤上限
+export const RELIC_VOW_HP = 8;         // 静默誓约：生命上限加成
+export const RELIC_VOW_DEF = 2;         // 静默誓约：防御加成
 export const RELIC_VOW_ATK = 2;         // 静默誓约：攻击代价
 export const GREEDY_HEART_SHOP = 1.2;   // 贪婪之心：商店价格倍率
-export const RELIC_BOUNTY_GOLD = 5;     // 赏金令：每次击杀额外金币
-export const RELIC_MIDAS_STEP = 30;     // 点金手：每 30 金币换 1 攻击与 1 防御
-export const RELIC_DEED_GOLD = 30;      // 矿脉契：每次下行的金币
+export const RELIC_BOUNTY_GOLD = 2;     // 赏金令：每次击杀额外金币
+export const RELIC_MIDAS_STEP = 12;     // 点金手：每 30 金币换 1 攻击与 1 防御
+export const RELIC_DEED_GOLD = 8;      // 矿脉契：每次下行的金币
 export const RELIC_INTEREST_RATE = 0.1; // 高利贷：每次下行按当前金币结算的利息
 export const RELIC_AMBUSH_HALF = 0.5;   // 定神符：偷袭伤害减半
 export const RELIC_BELL_CHEST = 1;      // 寻宝铃：每层额外宝箱
 export const RELIC_GREEDY_KILL_GOLD = 1.5; // 贪婪之心：击杀金币倍率
 export const RELIC_KILL_POTION_CHANCE = 0.15; // 猎手水囊：击杀掉药水的概率
-export const RELIC_POTION_FLAT = 30;    // 浓炼药液：每瓶药水额外回复
+export const RELIC_POTION_FLAT = 3;     // 浓炼药液：每瓶药水额外回复
 
 // ---------- 升级奖励 ----------
 // 升级不只涨基础面板：每次升级三选一，让「升级」也成为构筑决策。
@@ -326,6 +392,7 @@ export const talentById = (id) => TALENTS.find((t) => t.id === id);
 export const talentName = (t) => tr('talent.' + t.id + '.name');
 export const talentDesc = (t) => tr('talent.' + t.id + '.desc');
 export const talentFlavor = (t) => tr('talent.' + t.id + '.flavor');
+export const talentWho = (t) => tr('talent.' + t.id + '.who');
 export const hasTalent = (s, id) => s.talent === id;
 // 天赋勋章存在跨局 meta 里：每个天赋首次通关点亮一枚，鼓励换职业重开。
 export function sanitizeMedals(raw) {
@@ -343,12 +410,12 @@ export function awardTalentMedal(meta, id) {
 export const talentMedalCount = (meta) => TALENTS.filter((t) => meta && meta.medals && meta.medals[t.id]).length;
 
 // 医者：每层直接入包 1 瓶；服药额外回复 10 点，并永久 +10 生命上限。
-export const HEALER_POTION_HEAL = 10;
-export const HEALER_POTION_MAXHP = 10;
+export const HEALER_POTION_HEAL = 1;
+export const HEALER_POTION_MAXHP = 1;
 
 // 格斗家：每 5 杀随机长一项，四类等概率
-export const BRAWLER_EVERY = 5;
-export const BRAWLER_HP = 6;
+export const BRAWLER_EVERY = 8;
+export const BRAWLER_HP = 1;
 export const BRAWLER_DEF = 1;
 export const BRAWLER_ATK = 1;
 export const BRAWLER_HEAL = 1;
@@ -556,7 +623,7 @@ export function visibleMobs(s) {
 }
 export function atkOf(s) {
   const p = s.player;
-  return hasTalent(s, 'gladiator') && visibleMobs(s) === 1 ? p.atk * 2 : p.atk;
+  return hasTalent(s, 'gladiator') && visibleMobs(s) === 1 ? p.atk + 2 : p.atk;
 }
 // 偷袭就是白挨一次普通攻击：攻击 − 防御，并按战斗同一套减伤结算。
 // 小 BOSS 的攻击带破甲：玩家的防御只按 30% 生效。
@@ -607,7 +674,7 @@ export function createRun(difficulty = 'normal', seed = Date.now()) {
     floor: 1,
     tiles: [],
     generated: false,
-    player: { hp: d.hp, maxHp: d.hp, atk: 5, def: 1, lv: 1, xp: 0, xpNext: 12, gold: d.gold, potions: 2, bombs: 1, scrolls: 1, takeMul: 1, takeFlat: 0, eliteAtkBonus: 0, ambushMul: 1, freeKill: false, thorns: 0, atkBonus: 0, goldBonus: 0, wardBonus: 0, killHeal: 0 },
+    player: { hp: d.hp, maxHp: d.hp, atk: 2, def: 0, lv: 1, xp: 0, xpNext: 6, gold: d.gold, potions: 2, bombs: 1, scrolls: 1, takeMul: 1, takeFlat: 0, eliteAtkBonus: 0, ambushMul: 1, freeKill: false, thorns: 0, atkBonus: 0, goldBonus: 0, wardBonus: 0, killHeal: 0 },
     talent: null,
     talentPending: true,
     bought: {},
@@ -631,6 +698,7 @@ export function createRun(difficulty = 'normal', seed = Date.now()) {
     hazardClock: 0,
     mode: 'explore',
     flags: 0,
+    logFound: [],
     flagBonus: 0,
     solved: false,
     solvedFlags: 0,
@@ -799,13 +867,13 @@ function planFloor(s, f, d) {
 export const BAL = {
   // 怪物强度只由深度决定，不读取玩家面板：加血加防就是纯收益，不会把敌人一起喂大。
   // 前 8 层保持平缓曲线，之后用二次项追赶玩家的成长速度。
-  mobHp: 10, mobHpF: 3.5, mobHpQ: 6.0,
-  mobAtk: 2.5, mobAtkF: 1.95, mobAtkQ: 1.4,
-  lvXp: 12, lvXpF: 10, lvHp: 6, lvAtk: 1, lvDefEvery: 3,
+  mobHp: 2.2, mobHpF: 0.45, mobHpQ: 0.6,
+  mobAtk: 0.9, mobAtkF: 0.12, mobAtkQ: 0.03,
+  lvXp: 6, lvXpF: 3, lvHp: 1, lvAtk: 1, lvAtkEvery: 3, lvDefEvery: 8,
   potionPct: 0.3, prayPct: 0.45, descendPct: 0.05,
-  trapBase: 5, trapF: 2.8,
-  bloodCost: 10, bloodAtk: 2,
-  shopWhet: 1, mobGold: 2, mobGoldF: 1, chestGold: 8, chestGoldF: 3,
+  trapBase: 2, trapF: 0,
+  bloodCost: 3, bloodAtk: 1,
+  shopWhet: 1, mobGold: 1, mobGoldF: 0.4, chestGold: 3, chestGoldF: 1,
 };
 
 function makeMob(s, f, d, type) {
@@ -821,16 +889,31 @@ function makeMob(s, f, d, type) {
   const P = d.power;
   const B = BAL;
   const depth = depthOf(f);
-  const def = Math.floor(depth / 2) + b.def;
-  const late = Math.max(0, depth - 8);
-  let hp = Math.round((B.mobHp + B.mobHpF * depth + B.mobHpQ * late * late) * b.hp * P);
-  let atk = Math.round((B.mobAtk + B.mobAtkF * depth + B.mobAtkQ * late * late) * b.atk * P);
-  // 怪物数量下调后单场击杀变少，经验系数跟着抬一点，等级节奏才不会塌
-  let xp = Math.round((2 + 1.45 * f) * (b.hp + b.atk) / 2);
-  let gold = Math.round((BAL.mobGold + BAL.mobGoldF * f) * d.loot);
-  if (type === 'elite') { hp = Math.round(hp * 1.9); atk = Math.round(atk * 1.3); xp *= 3; gold = Math.round(gold * 3.2); }
-  if (type === 'mini') { hp = Math.round(hp * 2.8); atk = Math.round(atk * 1.8); xp *= 5; gold = Math.round(gold * 5); }
-  if (type === 'boss') { hp = Math.round(hp * 3.4); atk = Math.round(atk * 1.45); xp = 120; gold = 260; }
+  const tier = Math.min(3, Math.max(1, Math.round(f / 10)));
+  // 小数值：杂兵 1–6 血、1–3 攻、0–2 防；精英 5–8 攻；首领走固定阶梯
+  let def = Math.min(2, Math.floor(depth / 8) + (b.def > 0 ? 1 : 0) * (depth >= 6 ? 1 : 0));
+  let hp = Math.max(1, Math.round((B.mobHp + B.mobHpF * depth + B.mobHpQ * Math.max(0, depth - 8) ** 2) * b.hp * P));
+  let atk = Math.max(1, Math.min(6, Math.round((B.mobAtk + B.mobAtkF * depth + B.mobAtkQ * Math.max(0, depth - 8) ** 2) * b.atk * P)));
+  let xp = 1 + Math.floor(f / 10);
+  let gold = Math.max(1, Math.round((BAL.mobGold + BAL.mobGoldF * f) * d.loot));
+  if (type === 'elite') {
+    hp = Math.round(hp * 1.8);
+    atk = Math.min(8, 2 + Math.floor(depth / 5));
+    def = Math.max(1, def);
+    xp = 3; gold = Math.round(gold * 3);
+  }
+  if (type === 'mini') {
+    hp = Math.round(hp * 2.2);
+    atk = Math.min(8, 3 + Math.floor(depth / 5));
+    def = Math.max(1, def);
+    xp = 4; gold = Math.round(gold * 4);
+  }
+  if (type === 'boss') {
+    hp = [12, 30, 50][tier - 1];
+    atk = [4, 10, 15][tier - 1];
+    def = tier;
+    xp = 10; gold = 20 * tier;
+  }
   return { id: b.id, icon: b.icon, race: b.race, hp, maxHp: hp, atk, def, xp, gold, elite: type === 'elite', boss: type === 'boss', mini: type === 'mini' };
 }
 
@@ -946,7 +1029,7 @@ export function ensureBoard(s, safeIndex) {
 }
 
 function magicTotemDamage(f) {
-  return Math.max(2, Math.round(TOTEM_MAGIC_BASE + TOTEM_MAGIC_F * depthOf(f)));
+  return Math.max(1, Math.round(TOTEM_MAGIC_BASE + TOTEM_MAGIC_F * depthOf(f)));
 }
 const deathAuraAtk = (f) => Math.max(1, Math.ceil(depthOf(f) / TOTEM_DEATH_ATK_STEP));
 const deathAuraDef = (f) => Math.max(1, Math.ceil(depthOf(f) / TOTEM_DEATH_DEF_STEP));
@@ -1034,7 +1117,7 @@ export function remainingThreats(s) {
 export const flagBonusLeft = (s) =>
   Math.max(0, FLAG_BONUS_CAP - Math.min(FLAG_BONUS_CAP, s.flagBonus || 0));
 export function flagCap(s) {
-  return DIFFICULTIES[s.difficulty].flags + Math.min(FLAG_BONUS_CAP, s.flagBonus || 0);
+  return START_FLAGS + Math.min(FLAG_BONUS_CAP, s.flagBonus || 0);
 }
 // 剩余暗格全是威胁＝安全格已全部翻开，等价于扫雷已经解出。
 // 这时还让玩家自己踩陷阱，是在惩罚一次成功的推理。
@@ -1055,7 +1138,7 @@ export function wallOpen(s, i) {
 
 // 火焰的灼烧：随深度成长，防御只能抵掉一半。踩一次就熄灭，不追着人烧。
 export function fireDamage(s) {
-  return Math.max(2, Math.round(FIRE_BASE + FIRE_F * depthOf(s.floor) - Math.floor(s.player.def / 2)));
+  return Math.max(1, Math.round(FIRE_BASE + FIRE_F * depthOf(s.floor) - Math.floor(s.player.def / 2)));
 }
 
 export function doorTarget(s) {
@@ -1228,7 +1311,7 @@ export function relicPrice(s, rarity) {
 // 所有「加攻」都必须走这里，否则天赋会时灵时不灵。
 function addAtk(s, n) {
   if (!n) return 0;
-  const gain = n + (n > 0 && hasTalent(s, 'gladiator') ? 1 : 0);
+  const gain = n;
   s.player.atk += gain;
   return gain;
 }
@@ -1243,12 +1326,12 @@ function gainXp(s, amount, out) {
     p.xpNext = BAL.lvXp + BAL.lvXpF * (p.lv - 1);
     p.maxHp += BAL.lvHp;
     p.hp = Math.min(p.maxHp, p.hp + BAL.lvHp);
-    const atkUp = addAtk(s, BAL.lvAtk);
+    const atkEvery = BAL.lvAtkEvery || 1;
+    const atkUp = p.lv % atkEvery === 0 ? addAtk(s, BAL.lvAtk) : 0;
     if (p.lv % BAL.lvDefEvery === 0) p.def += 1;
     const defUp = p.lv % BAL.lvDefEvery === 0;
     say(s, defUp ? 'log.levelup.def' : 'log.levelup', { lv: p.lv, atk: atkUp, hp: BAL.lvHp, def: 1 }, 'good');
     ev(out, 'levelup', { lv: p.lv });
-    offerLevel(s, out);
   }
   // 生命上限长了，血气方刚的派生攻击要跟着长
   if (p.lv > lv0) syncRelicMods(s);
@@ -2045,6 +2128,9 @@ export function buy(s, id) {
   const item = SHOP.find((x) => x.id === id);
   if (!item) return out;
   if (id === 'pouch' && flagBonusLeft(s) <= 0) { say(s, 'log.flag.cap', { n: FLAG_BONUS_CAP }, 'warn'); ev(out, 'deny'); return out; }
+  // 永久属性限量：小数值下无上限刷"攻击 +1"会直接把面板刷穿
+  const SHOP_LIMIT = { whet: 3, plate: 2, elixir: 4 };
+  if (SHOP_LIMIT[id] && (s.bought[id] || 0) >= SHOP_LIMIT[id]) { say(s, 'log.no.stock', 'warn'); ev(out, 'deny'); return out; }
   const price = shopPrice(s, id);
   if (s.player.gold < price) { say(s, 'log.no.gold', 'warn'); ev(out, 'deny'); return out; }
   s.player.gold -= price;
@@ -2236,6 +2322,12 @@ export function tryDescend(s) {
   }
   s.floor++;
   buildFloor(s);
+  const page = rollLogPage(s);
+  if (page) {
+    s.logFound = (s.logFound || []).concat(page);
+    say(s, 'log.page.found', {}, 'magic');
+    ev(out, 'logPage', { id: page });
+  }
   say(s, 'log.descend', { n: s.floor, name: ref('floor.' + s.floor), gold: bonus }, 'magic');
   ev(out, 'descend', { floor: s.floor });
   brewPotion(s, out);
@@ -2303,12 +2395,13 @@ export function syncRelicMods(s) {
   p.freeKill = hasRelic(s, 'momentum') && !s.relicState.firstKill;
   p.thorns = (hasRelic(s, 'recoilMail') ? RELIC_RECOIL : 0) + (hasRelic(s, 'spikedMail') ? RELIC_SPIKED_THORNS : 0);
   // 血气方刚是派生值：按 maxHp 重算目标加成，只写回差额，重复同步才不会越叠越多
-  const want = hasRelic(s, 'vigor') ? Math.floor(p.maxHp / RELIC_VIGOR_STEP) : 0;
+  // 小数值下派生攻击必须封顶，否则血上限/金币一涨就是几十点攻击
+  const want = hasRelic(s, 'vigor') ? Math.min(3, Math.floor(p.maxHp / RELIC_VIGOR_STEP)) : 0;
   p.atk += want - p.atkBonus;
   p.atkBonus = want;
   // 点金手同理：金币随时会被花掉，按当前持有量重算差额，花掉就收回加成。
   // 派生攻防不进 addAtk：它们会随金币/血上限回落，反复涨落不该白赚角斗士的 +1。
-  const goldWant = hasRelic(s, 'midas') ? Math.floor(p.gold / RELIC_MIDAS_STEP) : 0;
+  const goldWant = hasRelic(s, 'midas') ? Math.min(3, Math.floor(p.gold / RELIC_MIDAS_STEP)) : 0;
   const goldDiff = goldWant - (p.goldBonus || 0);
   p.atk += goldDiff;
   p.def += goldDiff;
@@ -2388,7 +2481,7 @@ function grantRelic(s, id, out) {
   const p = s.player;
   s.relics.push(id);
   if (id === 'bloodPact') { addAtk(s, 4); p.maxHp = Math.max(8, p.maxHp - 8); p.hp = Math.min(p.hp, p.maxHp); }
-  if (id === 'glassCannon') addAtk(s, 6);
+  if (id === 'glassCannon') addAtk(s, 3);
   if (id === 'warPaint') { addAtk(s, RELIC_PAINT_ATK); p.maxHp = Math.max(8, p.maxHp - RELIC_PAINT_HP); p.hp = Math.min(p.hp, p.maxHp); }
   if (id === 'whetstone') addAtk(s, RELIC_WHETSTONE_ATK);
   if (id === 'ribguard') p.def += RELIC_RIB_DEF;
@@ -2426,6 +2519,7 @@ export function deserialize(text) {
       const [stat, rarity] = id.split(':');
       return !!levelStat(stat) && ['common', 'rare', 'epic'].includes(rarity);
     };
+    s.logFound = Array.isArray(s.logFound) ? s.logFound.filter((id) => LOG_PAGES.some((p) => p.id === id)) : [];
     s.levelChoices = Array.isArray(s.levelChoices) ? s.levelChoices.filter(validChoice) : null;
     if (!s.levelChoices || !s.levelChoices.length) s.levelChoices = null;
     s.levelOffers = Number.isFinite(s.levelOffers) ? Math.max(0, s.levelOffers) : 0;

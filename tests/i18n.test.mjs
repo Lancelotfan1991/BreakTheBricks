@@ -19,7 +19,7 @@ function stripComments(src) {
 
 test('解析器：插值、数组连接、嵌套引用与缺键回显', () => {
   assert.equal(t('difficulty.easy.name'), '地窖');
-  assert.equal(t('difficulty.flags', { n: 4 }), '初始旗 4 面');
+  assert.equal(t('log.flag.limit', { cap: 5 }), '旗子用完了（上限 5）。');
   assert.equal(t('tile.danger', { n: 3 }), '危险 3');
   assert.equal(t('ui.combat.cut', { parts: ['防御 −1', '攻击 −2'].join(t('ui.combat.cut.sep')) }), '已识破：防御 −1、攻击 −2。');
 

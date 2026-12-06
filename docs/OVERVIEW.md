@@ -126,14 +126,14 @@
 
 ### 3.2 难度（`DIFFICULTIES`，`game.js:35`）
 
-| id | `threat` 怪物量 | `power` 怪物强度 | `loot` 战利品 | 初始 hp | 初始 gold | 初始 potions | `flags` 旗子基数 |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| `easy` | 0.78 | 0.61 | 1.35 | 38 | 40 | 2 | 4 |
-| `normal` | 1 | 0.71 | 1 | 32 | 30 | 2 | 3 |
-| `hard` | 1.22 | 0.72 | 0.8 | 28 | 20 | 2 | 2 |
+| id | `threat` 怪物量 | `power` 怪物强度 | `loot` 战利品 | 初始 hp | 初始 gold | 初始 potions |
+| --- | --- | --- | --- | --- | --- | --- |
+| `easy` | 0.78 | 0.61 | 1.35 | 38 | 40 | 2 |
+| `normal` | 1 | 0.71 | 1 | 32 | 30 | 2 |
+| `hard` | 1.22 | 0.72 | 0.8 | 28 | 20 | 2 |
 
 - 三档的初始面板共用一套：`atk 5 / def 1 / lv 1 / xp 0 / xpNext 12 / bombs 1 / scrolls 1`（`game.js:557` 的 `createRun`）。
-- `flags` 是旗子预算的基数，`flagCap = 难度基数 + min(9, flagBonus)`（`flagCap`，`game.js:948`）。
+- 初始旗数与难度无关：三档都是 `START_FLAGS = 3` 面；`flagCap = START_FLAGS + min(9, flagBonus)`（`flagCap`，`game.js`）。
 
 ### 3.3 怪物成长曲线
 

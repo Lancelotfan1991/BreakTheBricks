@@ -12,16 +12,16 @@ const el = {
   title: $('#screen-title'), game: $('#screen-game'), board: $('#board'), wrap: $('#boardWrap'),
   frame: document.querySelector('.board-frame'),
   floorNum: $('#floorNum'), floorName: $('#floorName'), floorSub: $('#floorSub'),
-  hpFill: $('#hpFill'), hpText: $('#hpText'), hpBar: document.querySelector('.hud-hp'),
+  hpFill: $('#hpFill'), hpText: $('#hpText'), hpBar: document.querySelector('.hud-hp'), hpCells: $('#hpCells'),
   atk: $('#atkVal'), def: $('#defVal'), gold: $('#goldVal'), lv: $('#lvNum'), ring: $('#xpRing'),
   threat: $('#threatVal'), threatChip: $('#threatChip'), keyChip: $('#keyChip'), themeChip: $('#themeChip'),
   potion: $('#potionCount'), bomb: $('#bombCount'), scroll: $('#scrollCount'), flag: $('#flagCount'),
   log: $('#logLine'), ticker: document.querySelector('.ticker'),
   scrim: $('#scrim'), sheet: $('#sheet'), sheetBody: $('#sheetBody'),
-  toast: $('#toast'), combatPop: $('#combatPop'), floorCard: $('#floorCard'), fcDepth: $('#fcDepth'), fcName: $('#fcName'),
+  toast: $('#toast'), combatPop: $('#combatPop'), floorCard: $('#floorCard'), fcDepth: $('#fcDepth'), fcName: $('#fcName'), fcAct: $('#fcAct'),
   diffGrid: $('#diffGrid'), record: $('#record'), medals: $('#medals'), btnPrimary: $('#btnPrimary'), btnNewRun: $('#btnNewRun'), actionbar: $('#actionbar'),
   relicBar: $('#relicBar'), relicSlots: $('#relicSlots'),
-  bossBar: $('#bossBar'), bossName: $('#bossName'), bossFill: $('#bossFill'),
+  bossBar: $('#bossBar'), bossName: $('#bossName'), bossFill: $('#bossFill'), bossCells: $('#bossCells'),
   bossHp: $('#bossHp'), bossAtk: $('#bossAtk'),
 };
 
@@ -44,7 +44,8 @@ let solveTimers = [];
 
 function loadMeta() {
   try {
-    const m = Object.assign({ wins: 0, runs: 0, medals: {} }, JSON.parse(localStorage.getItem(META_KEY) || '{}'));
+    const m = Object.assign({ wins: 0, runs: 0, medals: {}, logs: {} }, JSON.parse(localStorage.getItem(META_KEY) || '{}'));
+    if (!m.logs || typeof m.logs !== 'object') m.logs = {};
     m.medals = G.sanitizeMedals(m.medals);
     return m;
   } catch { return { wins: 0, runs: 0, medals: {} }; }
@@ -290,6 +291,7 @@ function updateBossBar() {
   const m = t.mob;
   el.bossName.textContent = G.mobName(m);
   el.bossFill.style.transform = `scaleX(${Math.max(0, m.hp / m.maxHp)})`;
+  paintCells(el.bossCells, m.hp, m.maxHp);
   el.bossHp.textContent = `${m.hp} / ${m.maxHp}`;
   el.bossAtk.textContent = String(m.atk);
   el.bossBar.setAttribute('aria-label', tr('ui.boss.aria', { name: G.mobName(m), hp: m.hp, max: m.maxHp, atk: m.atk }));
@@ -328,10 +330,11 @@ function renderHud() {
   const p = S.player;
   el.floorNum.textContent = S.floor;
   el.floorName.textContent = G.floorName(S.floor);
-  el.floorSub.textContent = tr('ui.hud.depth', { n: S.floor, max: G.MAX_FLOOR });
+  el.floorSub.textContent = tr('ui.hud.depth', { n: S.floor });
   const pct = Math.max(0, p.hp / p.maxHp);
   el.hpFill.style.transform = `scaleX(${pct})`;
   el.hpText.textContent = `${p.hp} / ${p.maxHp}`;
+  paintCells(el.hpCells, p.hp, p.maxHp);
   el.hpBar.classList.toggle('low', pct <= 0.3);
   // 角斗士的翻倍要直接写进攻击读数，否则玩家得自己心算，预演也会对不上
   const atkNow = G.atkOf(S);
@@ -395,7 +398,30 @@ function renderHud() {
   updateBossBar();
 }
 
-function render(popSet) { renderBoard(popSet); renderHud(); renderRelics(); announceBoss(); }
+// 血条分格：一格 = 1 颗心；上限超过 20 时一格代表 2+ 颗，保证格子数不超过 20
+function paintCells(box, hp, maxHp) {
+  if (!box) return;
+  const max = Math.max(1, maxHp);
+  const seg = max <= 20 ? 1 : Math.ceil(max / 20);
+  const count = Math.ceil(max / seg);
+  if (box.dataset.count !== String(count)) {
+    box.dataset.count = String(count);
+    box.innerHTML = Array.from({ length: count }, () => '<i><b></b></i>').join('');
+  }
+  const cells = box.children;
+  for (let k = 0; k < count; k++) {
+    const filled = Math.max(0, Math.min(1, (hp - k * seg) / seg));
+    const bar = cells[k].firstElementChild;
+    if (bar) bar.style.width = `${filled * 100}%`;
+    cells[k].classList.toggle('empty', filled <= 0);
+  }
+}
+
+function render(popSet) {
+  // 纪事解锁看「抵达过的最深层」：跨局累计、只增不减，存在 bbr.meta 里
+  if (S && S.floor > (meta.deep || 0)) { meta.deep = S.floor; saveMeta(); }
+  renderBoard(popSet); renderHud(); renderRelics(); announceBoss();
+}
 
 /* ─────────── 遗物 ─────────── */
 const rarityColor = (r) => G.RELIC_RARITY[r.rarity].color;
@@ -460,6 +486,7 @@ function openTalentDraw() {
       <span class="rcard-rar">${tr('talent.' + t.id + '.tag')}</span>
       <span class="rcard-ic">${svg(t.icon)}</span>
       <b class="rcard-name">${G.talentName(t)}</b>
+      <span class="rcard-who">${G.talentWho(t)}</span>
       <span class="rcard-cat">${tr('ui.talent.card.cat')}</span>
       ${done ? `<span class="rcard-done">${svg('crown')}${tr('ui.talent.medal.earned')}</span>` : ''}
       <span class="rcard-desc">${G.talentDesc(t)}</span>
@@ -696,6 +723,16 @@ function consume(events) {
         break;
       }
       case 'encounter': audio.play('open'); fx.haptic('light'); break;
+      case 'logPage': {
+        if (!meta.logs) meta.logs = {};
+        if (!meta.logs[e.id]) {
+          meta.logs[e.id] = 1;
+          saveMeta();
+          toast(tr('log.page.found'), 'magic');
+          fx.ring(innerWidth / 2, innerHeight * 0.42, '#ffd54a', 120);
+        }
+        break;
+      }
       case 'ambush': {
         // 偷袭是玩家自己掀开的砖：红闪落在这一格上，不给任何未探明格子的位置提示
         const c = tileCenter(e.i);
@@ -985,6 +1022,7 @@ function doFlag(i) {
 
 /* ─────────── 抽屉 ─────────── */
 function openSheet(kind, html, lock = false) {
+  if (el.floorCard) el.floorCard.hidden = true;
   // 强制战期间允许翻日志/菜单，但先把战斗气泡收起来，避免压在抽屉上
   if (S && S.forcedCombat >= 0 && kind !== 'combat') hideCombatPop();
   const wasHidden = el.sheet.hidden;
@@ -1304,8 +1342,49 @@ function openEvent(i) {
   audio.play('altar');
 }
 
+function openLore() {
+  const total = G.LOG_PAGES.length;
+  const owned = (id) => !!(meta.logs && meta.logs[id]);
+  const have = G.LOG_PAGES.filter((p) => owned(p.id)).length;
+  const zones = G.LOG_ZONES.map((z) => {
+    const pages = G.logPagesOf(z.id);
+    const got = pages.filter((p) => owned(p.id)).length;
+    const rows = pages.map((p) => {
+      const ok = owned(p.id);
+      const label = ok ? tr('log.' + p.id + '.title') : tr('ui.log.locked');
+      const sub = ok ? tr('log.' + p.id + '.from') : tr('ui.log.locked.hint');
+      return `<button class="log-row${ok ? '' : ' locked'}" ${ok ? `data-sheet="logpage" data-id="${p.id}"` : 'disabled'}>
+        <span class="log-mark">${ok ? svg('scroll') : '?'}</span>
+        <span class="log-tx"><b>${label}</b><span>${sub}</span></span>
+      </button>`;
+    }).join('');
+    return `<div class="log-zone">
+      <div class="log-zone-head"><b>${tr('logzone.' + z.id)}</b><span>${got}/${pages.length}</span></div>
+      ${rows}
+    </div>`;
+  }).join('');
+  openSheet('lore', `
+    <div class="sheet-head">
+      <div><h2 class="sheet-title">${tr('ui.lore.title')}</h2><p class="sheet-sub">${tr('ui.lore.sub', { n: have, total })}</p></div>
+      <button class="icon-btn sheet-close" data-sheet="close" aria-label="${tr('ui.btn.close')}">${svg('close')}</button>
+    </div>
+    <div class="lore-list">${zones}</div>`);
+}
+
+function openLogPage(id) {
+  const p = G.LOG_PAGES.find((x) => x.id === id);
+  if (!p) return;
+  openSheet('logpage', `
+    <div class="sheet-head">
+      <div><h2 class="sheet-title">${tr('log.' + id + '.title')}</h2><p class="sheet-sub">${tr('log.' + id + '.from')}</p></div>
+      <button class="icon-btn sheet-close" data-sheet="close" aria-label="${tr('ui.btn.close')}">${svg('close')}</button>
+    </div>
+    <div class="log-page"><p>${tr('log.' + id + '.body')}</p></div>
+    <div class="sheet-actions"><button class="btn btn-ghost" data-sheet="lore">${tr('ui.log.back')}</button></div>
+    `);
+}
+
 function openHelp() {
-  const flagBases = Object.values(G.DIFFICULTIES).map((d) => `${G.difficultyName(d)} ${d.flags}`).join(tr('ui.help.flagSep'));
   const legend = [
     ['hand', 'ui.help.lg.hand', '#c9a3ff'],
     ['flag', 'ui.help.lg.flag', '#ffd27a'],
@@ -1332,7 +1411,7 @@ function openHelp() {
     .map(([ic, k, c]) => `<div class="lg"><span class="lg-ic" style="color:${c}">${svg(ic)}</span><span class="lg-tx"><b>${tr(k + '.t')}</b><span>${tr(k + '.d')}</span></span></div>`).join('');
   const nums = [1, 2, 3, 4, 5, 6, 7, 8].map((n) => `<span data-n="${n}" class="tile" style="position:relative"><span class="tile-num" style="font-size:14px;color:${['', '#5fe3ff', '#8bff63', '#ffd54a', '#ff9f3a', '#ff6b4a', '#ff3b5c', '#ff4fd8', '#e6dcff'][n]}">${n}</span></span>`).join('');
   const P = {
-    flagBases,
+    flags: G.START_FLAGS,
     altar: G.ALTAR_FLAG_BONUS, relic: G.RELIC_FLAG_BONUS, flagCap: G.FLAG_BONUS_CAP, recoil: G.RELIC_RECOIL,
     defCut: G.SOLVE_DEF_CUT, flagGold: G.SOLVE_FLAG_GOLD, perfectXp: G.SOLVE_PERFECT_XP,
     siege: G.RELIC_SIEGE_CAP, mindXp: G.RELIC_MIND_XP, mindDef: G.RELIC_MIND_DEF, survey: G.RELIC_SURVEY_CAP,
@@ -1450,6 +1529,7 @@ function openMenu() {
     <button class="opt" data-sheet="sound"><span class="opt-ic">${svg(audio.enabled ? 'sound-on' : 'sound-off')}</span><span class="opt-tx"><b>${tr('ui.menu.sound.name')}</b><span>${tr('ui.menu.sound.current', { s: audio.enabled ? tr('ui.menu.sound.on') : tr('ui.menu.sound.off') })}</span></span></button>
     <button class="opt" data-sheet="help"><span class="opt-ic">${svg('help')}</span><span class="opt-tx"><b>${tr('ui.menu.help.name')}</b><span>${tr('ui.menu.help.desc')}</span></span></button>
     <button class="opt" data-sheet="codex"><span class="opt-ic">${svg('relic')}</span><span class="opt-tx"><b>${tr('ui.menu.codex.name')}</b><span>${tr('ui.menu.codex.desc', { total: G.RELICS.length, own: S.relics.length })}</span></span></button>
+    <button class="opt" data-sheet="lore"><span class="opt-ic">${svg('book')}</span><span class="opt-tx"><b>${tr('ui.menu.lore.name')}</b><span>${tr('ui.menu.lore.desc', { n: G.loreUnlocked(Math.max(meta.deep || 0, S.floor)) })}</span></span></button>
     <button class="opt" data-sheet="restart"><span class="opt-ic">${svg('skull')}</span><span class="opt-tx"><b>${tr('ui.menu.restart.name')}</b><span>${tr('ui.menu.restart.desc')}</span></span></button>
     <div class="sheet-actions"><button class="btn btn-primary btn-lg" data-sheet="close">${tr('ui.menu.resume')}</button></div>`);
 }
@@ -1498,15 +1578,23 @@ function endSequence(win) {
   }, win ? 900 : 700);
 }
 
-function descendSequence() {
-  clearSolve();
-  resetBossUi();
-  busy = true;
-  audio.play('descend');
+function showFloorCard() {
   el.fcDepth.textContent = tr('ui.hud.depth.short', { n: S.floor });
   el.fcName.textContent = G.floorName(S.floor);
+  // 幕首（1/11/21）与终层（30）各给一句旁白，其余楼层不加噪
+  const boundary = S.floor === 1 || S.floor === 11 || S.floor === 21 || S.floor === 30;
+  if (el.fcAct) {
+    el.fcAct.hidden = !boundary;
+    el.fcAct.innerHTML = boundary
+      ? `<b>${tr(S.floor === 30 ? 'act.final.name' : G.actTitle(S.floor))}</b>${tr(S.floor === 30 ? 'act.final.line' : G.actLine(S.floor))}`
+      : '';
+  }
   el.floorCard.hidden = false;
   el.floorCard.style.animation = 'none'; void el.floorCard.offsetWidth; el.floorCard.style.animation = '';
+}
+
+function descendSequence() {
+  showFloorCard();
   const c = { x: innerWidth / 2, y: innerHeight / 2 };
   fx.portal(c.x, c.y); fx.ring(c.x, c.y, '#3fe0ff', 260);
   setTimeout(() => { buildBoard(); render(); fitBoard(); }, 620);
@@ -1652,7 +1740,7 @@ function renderTitle() {
   el.diffGrid.innerHTML = Object.values(G.DIFFICULTIES).map((d) => {
     const c = d.id === 'easy' ? '#7dff5a' : d.id === 'normal' ? '#ffab2e' : '#ff3b5c';
     return `<button class="diff" role="radio" data-diff="${d.id}" style="--dc:${c}" aria-checked="${d.id === difficulty}">
-      <b>${G.difficultyName(d)}</b><i>${G.difficultyTag(d)}</i><s>${tr('difficulty.flags', { n: d.flags })}</s></button>`;
+      <b>${G.difficultyName(d)}</b><i>${G.difficultyTag(d)}</i></button>`;
   }).join('');
   const has = !!G.deserialize(localStorage.getItem(RUN_KEY) || '');
   // 有存档：中央主按钮是「继续探索」，「开始探索」退到次级；无存档：主按钮即「开始探索」
@@ -1702,6 +1790,7 @@ document.addEventListener('click', (e) => {
     case 'continue': if (!resumeRun()) { toast(tr('ui.toast.noRun'), 'bad'); renderTitle(); } break;
     case 'help': openHelp(); break;
     case 'codex': openCodex(); break;
+    case 'lore': openLore(); break;
     case 'bonus': if (S && !S.levelChoices && !S.talentPending) openBonus(); break;
     case 'menu': if (S && !S.talentPending) openMenu(); break;
     case 'potion': if (S && !guard()) apply(G.usePotion(S)); break;
@@ -1788,6 +1877,11 @@ function onActionClick(e) {
       const id = b.dataset.id;
       forceClose();
       apply(G.chooseTalent(S, id));
+      // 天赋定下来、正式开局：亮一次第一幕卡片（首次开局先看玩法说明）
+      if (!firstRunHelp && S && S.status === 'playing') {
+        showFloorCard();
+        setTimeout(() => { if (el.floorCard && !sheetKind) el.floorCard.hidden = true; }, 1800);
+      }
       if (firstRunHelp) { firstRunHelp = false; setTimeout(openHelp, 260); }
       break;
     }
@@ -1796,9 +1890,12 @@ function onActionClick(e) {
     case 'level': { const id = b.dataset.id; forceClose(); apply(G.chooseLevel(S, id)); break; }
     case 'levelReroll': apply(G.rerollLevel(S)); break;
     case 'codex': openCodex(); break;
+    case 'lore': openLore(); break;
+    case 'logpage': openLogPage(b.dataset.id); break;
     case 'relicBack': if (S && S.relicChoices) openRelicDraw(); else forceClose(); break;
     case 'sound': audio.toggle(); syncSound(); openMenu(); break;
     case 'help': openHelp(); break;
+    case 'lore': openLore(); break;
     case 'restart': forceClose(); toTitle(); break;
     case 'title': forceClose(); toTitle(); break;
     case 'again': { const d = S ? S.difficulty : difficulty; forceClose(); startRun(d); break; }
@@ -1865,7 +1962,7 @@ fitBoard();
 window.__game = {
   get state() { return S; },
   api: G, fx, audio,
-  tap: doTap, flag: doFlag,
+  tap: doTap, flag: doFlag, apply,
   start: startRun, resume: resumeRun, toTitle,
   sheet: () => sheetKind,
   closeSheet, openEvent, openHelp, openCodex, openRelicDraw, openLevelDraw, openTalentDraw, openBonus, openCombat, openLog,

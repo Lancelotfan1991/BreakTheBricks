@@ -87,6 +87,7 @@
       <button class="btn btn-primary btn-lg" id="btnPrimary" data-act="start"><svg class="ic"><use href="#i-down"/></svg><span data-i18n="ui.btn.start">开始探索</span></button>
       <div class="title-row">
         <button class="btn btn-ghost" data-act="start" id="btnNewRun" hidden><svg class="ic"><use href="#i-down"/></svg><span data-i18n="ui.btn.start">开始探索</span></button>
+        <button class="btn btn-ghost" data-act="lore"><svg class="ic"><use href="#i-book"/></svg><span data-i18n="ui.btn.lore">旅途纪事</span></button>
         <button class="btn btn-ghost" data-act="help"><svg class="ic"><use href="#i-help"/></svg><span data-i18n="ui.btn.help">玩法说明</span></button>
         <button class="btn btn-ghost" data-act="codex"><svg class="ic"><use href="#i-relic"/></svg><span data-i18n="ui.btn.codex">遗物图鉴</span></button>
       </div>
@@ -115,7 +116,7 @@
       <div class="hero-main">
         <div class="hp-row">
           <svg class="ic ic-heart"><use href="#i-heart"/></svg>
-          <div class="bar hud-hp"><i id="hpFill"></i><span id="hpText">32 / 32</span></div>
+          <div class="bar hud-hp" id="hpBar"><i id="hpFill"></i><div class="cells" id="hpCells"></div><span id="hpText">32 / 32</span></div>
         </div>
         <div class="chips">
           <span class="chip chip-atk"><svg class="ic"><use href="#i-sword"/></svg><b id="atkVal">5</b></span>
@@ -140,7 +141,7 @@
           <b id="bossName">区域首领</b>
           <i class="bb-atk"><svg class="ic"><use href="#i-sword"/></svg><b id="bossAtk">0</b></i>
         </div>
-        <div class="bar bb-track"><i id="bossFill"></i><span id="bossHp">0 / 0</span></div>
+        <div class="bar bb-track" id="bossTrack"><i id="bossFill"></i><div class="cells" id="bossCells"></div><span id="bossHp">0 / 0</span></div>
       </div>
     </div>
 
@@ -167,7 +168,7 @@
 
 <div id="scrim" class="scrim" hidden></div>
 <div id="sheet" class="sheet" role="dialog" aria-modal="true" hidden><div class="sheet-grip"></div><div id="sheetBody" class="sheet-body"></div></div>
-<div id="floorCard" class="floor-card" hidden><div class="fc-inner"><span class="fc-depth" id="fcDepth">DEPTH 2</span><b class="fc-name" id="fcName">锈铁回廊</b><span class="fc-line"></span></div></div>
+<div id="floorCard" class="floor-card" hidden><div class="fc-inner"><span class="fc-depth" id="fcDepth">DEPTH 2</span><b class="fc-name" id="fcName">锈铁回廊</b><span class="fc-line"></span><p class="fc-act" id="fcAct" hidden></p></div></div>
 <div id="toast" class="toast" hidden></div>
 <div id="flash" class="flash" aria-hidden="true"></div>
 

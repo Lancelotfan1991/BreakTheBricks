@@ -922,3 +922,47 @@ body.boss-floor .vignette{background:radial-gradient(115% 85% at 50% 42%,transpa
 .cpop-act.danger{border-color:transparent;background:linear-gradient(180deg,#ff5a72,#d21f3c);color:#fff;font-weight:800}
 .cpop-act svg{width:15px;height:15px}
 @keyframes cpopIn{from{opacity:0;transform:translateY(4px) scale(.97)}to{opacity:1;transform:none}}
+
+/* ── 旅途纪事 ── */
+.lore-list{display:flex;flex-direction:column;gap:9px;max-height:54vh;overflow:auto;padding-right:2px}
+.lore-ch{padding:10px 12px;border-radius:12px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.07)}
+.lore-ch.locked{opacity:.5}
+.lore-ch-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.lore-ch-head b{font-size:12px;color:var(--gold)}
+.lore-ch-head span{font-size:9px;color:var(--ink-3);white-space:nowrap}
+.lore-ch p{margin:6px 0 0;font-size:11px;line-height:1.65;color:var(--ink-2)}
+.lore-hint{color:var(--ink-3);font-style:italic}
+.fc-act{max-width:80vw;margin-top:12px;font-size:11px;line-height:1.55;color:var(--ink-2);text-align:center}
+.fc-act b{display:block;margin-bottom:3px;font-size:9px;letter-spacing:.22em;color:var(--amber)}
+.rcard-who{font-size:9px;letter-spacing:.08em;color:var(--ink-3)}
+
+/* ── 日志残页 ── */
+.log-zone{margin-bottom:12px}
+.log-zone-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:5px}
+.log-zone-head b{font-size:10px;letter-spacing:.16em;color:var(--amber)}
+.log-zone-head span{font-size:9px;color:var(--ink-3)}
+.log-row{display:flex;align-items:center;gap:9px;width:100%;text-align:left;padding:8px 10px;margin-bottom:4px;
+  border-radius:10px;border:1px solid rgba(255,255,255,.07);background:rgba(255,255,255,.04);color:var(--ink)}
+.log-row:active{background:rgba(255,255,255,.08)}
+.log-row.locked{opacity:.45}
+.log-mark{display:flex;align-items:center;justify-content:center;width:22px;height:22px;flex:none;
+  border-radius:6px;background:rgba(255,213,74,.12);color:var(--gold);font-size:11px;font-weight:800}
+.log-row.locked .log-mark{background:rgba(255,255,255,.06);color:var(--ink-3)}
+.log-mark svg{width:14px;height:14px}
+.log-tx{display:flex;flex-direction:column;gap:1px;min-width:0}
+.log-tx b{font-size:12px;font-weight:700}
+.log-tx span{font-size:9px;color:var(--ink-3)}
+.log-page{padding:2px 2px 6px}
+.log-page p{margin:0;font-size:12px;line-height:1.85;color:var(--ink-2);
+  white-space:pre-wrap;text-indent:2em}
+
+/* ── 血条分格（爱心格） ── */
+.hud-hp,.bb-track{position:relative;overflow:hidden;background:#1c0d18}
+.hud-hp>#hpFill,.bb-track>#bossFill{display:none}
+.hud-hp>.cells,.bb-track>.cells{position:absolute;inset:2px;display:flex;align-items:stretch;gap:2px;pointer-events:none}
+.cells>i{position:relative;inset:auto;width:auto;transform:none;flex:1;min-width:2px;border-radius:2px;background:#3a1220;overflow:hidden}
+.cells>i>b{display:block;height:100%;width:0;background:#ff4b64;transition:width .16s ease-out}
+.bb-track .cells>i{background:#2a1030}
+.bb-track .cells>i>b{background:#ff7ad6}
+.hud-hp>#hpText,.bb-track>#bossHp{position:relative;z-index:2;padding:0 6px;border-radius:8px;
+  background:rgba(10,6,16,.42);text-shadow:0 1px 2px rgba(0,0,0,.8)}
