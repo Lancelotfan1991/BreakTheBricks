@@ -184,7 +184,7 @@ body.boss-floor .vignette{background:radial-gradient(115% 85% at 50% 42%,transpa
 .bar i::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(255,255,255,.34),transparent 55%)}
 .bar span{position:absolute;inset:0;display:grid;place-items:center;font-family:var(--num);font-size:11px;font-weight:700;
   line-height:1;letter-spacing:.06em;text-shadow:0 1px 3px rgba(0,0,0,.95)}
-.bar.low i{animation:hpWarn .9s ease-in-out infinite}
+.bar.low>i{animation:hpWarn .9s ease-in-out infinite}
 @keyframes hpWarn{0%,100%{filter:brightness(1)}50%{filter:brightness(1.6)}}
 .chips{display:flex;gap:5px;flex-wrap:nowrap}
 .chip{display:inline-flex;align-items:center;gap:3px;padding:3px 7px 3px 5px;border-radius:8px;font-size:11.5px;
@@ -957,12 +957,30 @@ body.boss-floor .vignette{background:radial-gradient(115% 85% at 50% 42%,transpa
   white-space:pre-wrap;text-indent:2em}
 
 /* ── 血条分格（爱心格） ── */
-.hud-hp,.bb-track{position:relative;overflow:hidden;background:#1c0d18}
+/* 结构：外框只做「槽」，格子本身承担血量；数字直接浮在格子上，
+   不再用深色药丸垫底——那是旧版连续条遗留下来的第二层背景。 */
+.hud-hp,.bb-track{position:relative;overflow:hidden;background:rgba(9,5,12,.42);
+  border:1px solid rgba(255,255,255,.09);box-shadow:inset 0 1px 3px rgba(0,0,0,.55)}
 .hud-hp>#hpFill,.bb-track>#bossFill{display:none}
-.hud-hp>.cells,.bb-track>.cells{position:absolute;inset:2px;display:flex;align-items:stretch;gap:2px;pointer-events:none}
-.cells>i{position:relative;inset:auto;width:auto;transform:none;flex:1;min-width:2px;border-radius:2px;background:#3a1220;overflow:hidden}
-.cells>i>b{display:block;height:100%;width:0;background:#ff4b64;transition:width .16s ease-out}
-.bb-track .cells>i{background:#2a1030}
-.bb-track .cells>i>b{background:#ff7ad6}
-.hud-hp>#hpText,.bb-track>#bossHp{position:relative;z-index:2;padding:0 6px;border-radius:8px;
-  background:rgba(10,6,16,.42);text-shadow:0 1px 2px rgba(0,0,0,.8)}
+.hud-hp>.cells,.bb-track>.cells{position:absolute;inset:3px;display:flex;align-items:stretch;gap:1px;pointer-events:none}
+/* 旧 .bar i::after 的高光会盖到每一格上，这里显式关掉 */
+.cells>i{position:relative;inset:auto;width:auto;transform:none;flex:1;min-width:2px;border-radius:1px;
+  background:rgba(255,255,255,.065);box-shadow:inset 0 -1px 0 rgba(0,0,0,.35);overflow:hidden}
+.cells>i::after{content:none!important}
+.cells>i>b{display:block;height:100%;width:0;border-radius:1px;
+  background:linear-gradient(180deg,#ff8d9c 0%,#f0445f 55%,#c82744 100%);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.32);
+  transition:width .16s ease-out}
+/* 每 5 格留一道宽缝，10 血一眼能数成 5+5 */
+.hud-hp>.cells>i:nth-child(5n):not(:last-child),
+.bb-track>.cells>i:nth-child(5n):not(:last-child){margin-right:4px}
+.bb-track .cells>i{background:rgba(255,255,255,.06)}
+.bb-track .cells>i>b{background:linear-gradient(180deg,#ffb3ef 0%,#e05ad0 55%,#a62aa8 100%);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.3)}
+/* 数字：绝对居中、无底色，只留描边阴影 */
+.hud-hp>#hpText,.bb-track>#bossHp{position:absolute;inset:0;display:grid;place-items:center;
+  z-index:2;padding:0;border-radius:0;background:none;
+  font-variant-numeric:tabular-nums;
+  text-shadow:0 1px 3px #000,0 0 7px rgba(0,0,0,.9)}
+.hud-hp.low{box-shadow:inset 0 0 10px rgba(255,50,80,.28),inset 0 1px 3px rgba(0,0,0,.55)}
+.hud-hp.low .cells>i>b{animation:hpWarn .9s ease-in-out infinite}
