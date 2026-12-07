@@ -1070,33 +1070,35 @@ function sheetHit(node) {
   node.classList.add('hit');
 }
 
-function slideBar(fill, fromPct, toPct) {
-  if (!fill) return;
-  fill.style.transition = 'none';
-  fill.style.width = Math.max(0, fromPct * 100) + '%';
-  void fill.offsetWidth;
-  fill.style.transition = 'width .3s cubic-bezier(.2,.9,.3,1)';
-  fill.style.width = Math.max(0, toPct * 100) + '%';
+// 这一击后空出来的格子闪一下；行本身轻震，替代原来的连续条滑动。
+function markLostCells(row, fromHp, toHp) {
+  if (!row) return;
+  const cells = row.querySelectorAll('.cpop-cells > i');
+  const max = +row.dataset.max || cells.length;
+  const seg = max <= 20 ? 1 : Math.ceil(max / 20);
+  cells.forEach((c, k) => {
+    if ((k + 1) * seg > toHp && k * seg < fromHp) {
+      c.classList.remove('just-lost');
+      void c.offsetWidth;
+      c.classList.add('just-lost');
+      setTimeout(() => c.classList.remove('just-lost'), 460);
+    }
+  });
 }
 
-// b 记录结算前的双方血量；面板已重渲染到新值，这里把血条从旧值滑到新值。
+// b 记录结算前的双方血量；面板已重渲染到新值，这里标记刚空掉的格子。
 function playExchangeFx(f, b) {
   if (motionReduced()) return;
-  const q = (s) => el.sheetBody.querySelector(s);
-  sheetHit(q('.mob-card'));
-  slideBar(q('.hp-foe-fill'), b.mob / b.mobMax, S.tiles[b.i].mob.hp / b.mobMax);
+  const q = (s) => el.combatPop.querySelector(s);
+  const foeRow = q('.cpop-hprow[data-side="foe"]');
+  const youRow = q('.cpop-hprow[data-side="you"]');
+  const t = S.tiles[b.i];
+  if (foeRow) { markLostCells(foeRow, b.mob, t && t.mob ? t.mob.hp : 0); sheetHit(foeRow); }
   fx.haptic('light');
-  // 玩家血条先停在旧值，等怪物还手那一下再落
-  const youFill = q('.hp-you-fill'), youNum = q('.hp-side.you .hp-num');
-  if (youFill) youFill.style.width = Math.max(0, b.me / b.meMax * 100) + '%';
-  if (youNum) youNum.textContent = b.me + '/' + b.meMax;
   if (f.take > 0) {
     setTimeout(() => {
       if (sheetKind !== 'combat') return;
-      sheetHit(q('.hp-side.you'));
-      slideBar(q('.hp-you-fill'), b.me / b.meMax, S.player.hp / b.meMax);
-      const n = q('.hp-side.you .hp-num');
-      if (n) n.textContent = S.player.hp + '/' + b.meMax;
+      if (youRow) { markLostCells(youRow, b.me, S.player.hp); sheetHit(youRow); }
       fx.haptic('medium');
       audio.play('hit');
     }, f.revive ? 300 : 160);
@@ -1120,16 +1122,21 @@ function openCombat(i) {
   const ambushNote = forced
     ? tr(ambushDmg > 0 ? 'ui.combat.ambush.note' : 'ui.combat.ambush.note.block', { n: ambushDmg })
     : '';
-  const mePct = Math.max(0, Math.min(100, p.hp / p.maxHp * 100));
-  const foePct = Math.max(0, Math.min(100, m.hp / m.maxHp * 100));
-  // 这一击之后双方剩多少：直接在血条上画一段「将要掉的血」
-  const meAfterPct = Math.max(0, Math.min(100, (p.hp - f.take) / p.maxHp * 100));
-  const foeAfterPct = Math.max(0, Math.min(100, (m.hp - f.deal) / m.maxHp * 100));
-  // 损血段：只是把「这一下之后会空出来的部分」用浅色标出来，不写任何文字
-  const ghost = (cls, fromPct, toPct) => {
-    const w = Math.max(0, fromPct - toPct);
-    if (w <= 0.5) return '';
-    return `<i class="ghost ${cls}" style="left:${toPct}%;width:${w}%"></i>`;
+  // 格子血条：每格 1 血（上限超过 20 时每格 ceil(max/20) 血）。
+  // 「这一击会掉的格子」直接变暗，不用读字就知道要付几格。
+  const cellRow = (hp, maxHp, loss) => {
+    const seg = maxHp <= 20 ? 1 : Math.ceil(maxHp / 20);
+    const count = Math.ceil(maxHp / seg);
+    const after = Math.max(0, hp - Math.max(0, loss));
+    let out = '';
+    for (let k = 0; k < count; k++) {
+      const have = Math.max(0, Math.min(seg, hp - k * seg));
+      const left = Math.max(0, Math.min(seg, after - k * seg));
+      const w = Math.round(have / seg * 100);
+      const doom = have > 0 && have > left ? ' class="doom"' : '';
+      out += `<i${doom}><b style="width:${w}%"></b></i>`;
+    }
+    return `<span class="cpop-cells">${out}</span>`;
   };
   const act = f.lethal && !forced ? 'ui.combat.attack.lethal' : 'ui.combat.attack';
   // 击杀掉落：并进标题行，不再单独占一行
@@ -1147,14 +1154,14 @@ function openCombat(i) {
       ${m.mini ? `<span class="cpop-drop pierce">${tr('ui.combat.trait.pierce')}</span>` : ''}
       ${forced ? '' : `<button class="cpop-x" data-sheet="close" aria-label="${tr('ui.btn.close')}">×</button>`}
     </div>
-    <div class="cpop-hprow">
+    <div class="cpop-hprow" data-side="you" data-max="${p.maxHp}">
       <span class="who">${tr('ui.combat.me')}</span>
-      <span class="track"><i class="fill you${mePct >= 99.5 ? ' full' : ''}" style="width:${mePct}%"></i>${ghost('you', mePct, meAfterPct)}</span>
+      ${cellRow(p.hp, p.maxHp, f.take)}
       <span class="num">${p.hp}/${p.maxHp}</span>
     </div>
-    <div class="cpop-hprow">
+    <div class="cpop-hprow" data-side="foe" data-max="${m.maxHp}">
       <span class="who">${tr('ui.combat.foe')}</span>
-      <span class="track"><i class="fill foe${foePct >= 99.5 ? ' full' : ''}" style="width:${foePct}%"></i>${ghost('foe', foePct, foeAfterPct)}</span>
+      ${cellRow(m.hp, m.maxHp, f.deal)}
       <span class="num">${m.hp}/${m.maxHp}</span>
     </div>
     <div class="cpop-stats">
