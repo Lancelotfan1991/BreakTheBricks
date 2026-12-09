@@ -298,7 +298,8 @@ export const RELIC_PAINT_HP = 3;        // 战纹：生命上限代价
 export const RELIC_WHETSTONE_ATK = 1;   // 磨刀石：永久攻击
 export const RELIC_RIB_DEF = 1;         // 护心骨：永久防御
 export const RELIC_BLOOD_SAC_HP = 3;    // 血囊：永久生命上限
-export const RELIC_SPIKED_THORNS = 1;   // 尖甲：反弹伤害
+export const RELIC_THORN_MAIL = 1;      // 荆棘甲：每次被反击反弹的伤害
+export const RELIC_PADDED_REDUCE = 1;   // 甲衬：固定减伤（减免后至少仍受 1 点）
 export const RELIC_PENNANT_FLAGS = 2;   // 号旗：旗子上限
 export const RELIC_LOOT_SACK_GOLD = 1;  // 战利品袋：每次击杀额外金币
 export const RELIC_POWDER_DMG = 6;     // 火药桶：炸弹伤害 +30
@@ -523,7 +524,8 @@ const RELIC_PARAMS = {
   whetstone: { atk: RELIC_WHETSTONE_ATK },
   ribguard: { def: RELIC_RIB_DEF },
   bloodSac: { hp: RELIC_BLOOD_SAC_HP },
-  spikedMail: { n: RELIC_SPIKED_THORNS },
+  thornMail: { n: RELIC_THORN_MAIL },
+  spikedMail: { n: RELIC_PADDED_REDUCE },
   pennant: { n: RELIC_PENNANT_FLAGS, cap: FLAG_BONUS_CAP },
   lootSack: { gold: RELIC_LOOT_SACK_GOLD },
   bounty: { gold: RELIC_BOUNTY_GOLD },
@@ -635,7 +637,8 @@ const incoming = (p, m) => hitDamage(m.atk, Math.floor(p.def * (1 - mobPierce(m)
 export function ambushDamage(p, mob) {
   const perHit = incoming(p, mob);
   const mul = p.takeMul * (p.ambushMul ?? 1);
-  return Math.max(0, Math.round(perHit * mul) - p.takeFlat);
+  // 减免有底线：小数值下把这一口压到 0 就等于无敌
+  return perHit > 0 ? Math.max(1, Math.round(perHit * mul) - p.takeFlat) : 0;
 }
 // atk 允许传入“当前有效攻击”（角斗士翻倍）；默认仍读面板，老调用不需要改。
 export function forecast(p, mob, atk = p.atk) {
@@ -653,7 +656,8 @@ export function forecast(p, mob, atk = p.atk) {
   const counters = rounds - 1 + (byThorns ? 1 : 0);
   const perHit = incoming(p, mob);
   let take = counters * perHit;
-  take = Math.max(0, Math.round(take * p.takeMul) - p.takeFlat);
+  // 减免有底线：至少 1 点，避免固定减伤把整个战斗变成免伤
+  take = counters ? Math.max(1, Math.round(take * p.takeMul) - p.takeFlat) : 0;
   if (p.freeKill) take = 0;
   return { deal, rounds, counters, take, lethal: take >= p.hp, perHit, reviveHp };
 }
@@ -1982,7 +1986,7 @@ export function forecastOnce(p, mob, atk = p.atk) {
   const kill = deal >= mob.hp && !reviveHp;
   const revive = deal >= mob.hp && !!reviveHp;
   const perHit = incoming(p, mob);
-  let take = kill ? 0 : Math.max(0, Math.round(perHit * p.takeMul) - p.takeFlat);
+  let take = kill ? 0 : Math.max(1, Math.round(perHit * p.takeMul) - p.takeFlat);
   if (p.freeKill) take = 0;
   const mobAfter = kill ? 0 : revive ? reviveHp : Math.max(1, mob.hp - deal);
   const thorns = kill ? 0 : p.thorns;
@@ -2384,7 +2388,7 @@ export const hasRelic = (s, id) => s.relics.includes(id);
 export function syncRelicMods(s) {
   const p = s.player;
   p.takeMul = hasRelic(s, 'glassCannon') ? 2 : 1;
-  p.takeFlat = (hasRelic(s, 'thornMail') ? 2 : 0)
+  p.takeFlat = (hasRelic(s, 'spikedMail') ? RELIC_PADDED_REDUCE : 0)
     + (hasRelic(s, 'bonePlate') ? Math.min(RELIC_PLATE_CAP, Math.floor(p.maxHp / RELIC_PLATE_STEP)) : 0);
   p.eliteAtkBonus = hasRelic(s, 'guardianBane') ? RELIC_ELITE_DMG : 0;
   p.ambushMul = hasRelic(s, 'steadyNerve') ? RELIC_AMBUSH_HALF : 1;
@@ -2393,7 +2397,7 @@ export function syncRelicMods(s) {
   p.def += wardWant - (p.wardBonus || 0);
   p.wardBonus = wardWant;
   p.freeKill = hasRelic(s, 'momentum') && !s.relicState.firstKill;
-  p.thorns = (hasRelic(s, 'recoilMail') ? RELIC_RECOIL : 0) + (hasRelic(s, 'spikedMail') ? RELIC_SPIKED_THORNS : 0);
+  p.thorns = (hasRelic(s, 'recoilMail') ? RELIC_RECOIL : 0) + (hasRelic(s, 'thornMail') ? RELIC_THORN_MAIL : 0);
   // 血气方刚是派生值：按 maxHp 重算目标加成，只写回差额，重复同步才不会越叠越多
   // 小数值下派生攻击必须封顶，否则血上限/金币一涨就是几十点攻击
   const want = hasRelic(s, 'vigor') ? Math.min(3, Math.floor(p.maxHp / RELIC_VIGOR_STEP)) : 0;

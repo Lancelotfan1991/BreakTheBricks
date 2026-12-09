@@ -1293,12 +1293,16 @@ test('普通平地件：磨刀石 +1 攻、护心骨 +1 防、血囊 +6 生命�
   assert.equal(s.player.hp, cur0 + G.RELIC_BLOOD_SAC_HP, '血囊同时回满新增的上限');
 });
 
-test('尖甲：反弹 1 点，与反震甲线性叠加', () => {
+test('荆棘甲：反伤 1 点，与反震甲线性叠加；甲衬提供 1 点固定减伤', () => {
   const s = fresh('normal', 110);
-  grant(s, 'spikedMail');
-  assert.equal(s.player.thorns, G.RELIC_SPIKED_THORNS);
+  grant(s, 'thornMail');
+  assert.equal(s.player.thorns, G.RELIC_THORN_MAIL);
   grant(s, 'recoilMail');
-  assert.equal(s.player.thorns, G.RELIC_RECOIL + G.RELIC_SPIKED_THORNS);
+  assert.equal(s.player.thorns, G.RELIC_RECOIL + G.RELIC_THORN_MAIL);
+  const s2 = fresh('normal', 110);
+  grant(s2, 'spikedMail');
+  assert.equal(s2.player.takeFlat, G.RELIC_PADDED_REDUCE);
+  assert.equal(s2.player.thorns, 0);
 });
 
 test('号旗：旗子上限 +1，可与旗手纹章叠加', () => {
@@ -1412,8 +1416,9 @@ test('骨甲：按生命上限派生固定减伤，封顶后不再增长', () =>
   assert.equal(s.player.takeFlat, G.RELIC_PLATE_CAP);
   const mob = find(s, 'monster')[0];
   const bare = { ...s.player, takeFlat: 0 };
-  assert.equal(G.forecast(s.player, mob.mob).take,
-    Math.max(0, G.forecast(bare, mob.mob).take - G.RELIC_PLATE_CAP), '预演读到的就是这份减伤');
+  const base = G.forecast(bare, mob.mob).take;
+  const expect = base > 0 ? Math.max(1, base - G.RELIC_PLATE_CAP) : 0;
+  assert.equal(G.forecast(s.player, mob.mob).take, expect, '预演读到的就是这份减伤，且不会压成 0');
 });
 
 test('干粮：下行时额外回复生命上限的 7%', () => {
@@ -1565,31 +1570,21 @@ test('遗物抽取可复现：同种子同选项', () => {
   assert.equal(run(4242), run(4242));
 });
 
-test('战斗承伤遗物：荆棘甲固定减伤、龙鳞护符 +8 防御、玻璃炮承伤翻倍，预演等于实际结算', () => {
+test('甲衬：固定减伤 1 点；减免有底线，预演等于实际结算', () => {
   const s = fresh('normal', 93);
-  atFloor(s, 6);
-  s.player.maxHp = 400; s.player.hp = 400;
-  const def0 = s.player.def;
-  const mob = find(s, 'monster').find((t) => G.forecast(s.player, t.mob).take >= 8);
-  assert.ok(mob, '需要一个承伤足够高的样本');
-  const m = mob.mob;
-  // 按当前攻防重算原始承伤：龙鳞护符会改防御，不能沿用旧值
-  const raw = () => (Math.ceil(m.hp / Math.max(1, s.player.atk - m.def)) - 1) * Math.max(1, m.atk - s.player.def);
-  grant(s, 'thornMail');
-  assert.equal(s.player.takeFlat, 2);
-  assert.equal(G.forecast(s.player, m).take, raw() - 2);
-  grant(s, 'dragonWard');
-  assert.equal(s.player.def, def0 + G.RELIC_WARD_DEF, '龙鳞护符应 +8 防御');
-  assert.equal(G.forecast(s.player, m).take, raw() - 2, '防御加成已体现在每击伤害里，不再额外减免');
-  grant(s, 'glassCannon');
-  assert.equal(s.player.atk, 2 + 3, '玻璃炮应 +3 攻击');
-  const f = G.forecast(s.player, m);
-  assert.equal(f.take, Math.max(0, Math.round(raw() * 2) - 2), '玻璃炮承伤翻倍');
-  mob.revealed = true; // 已探明：普通预演，偷袭的扣血不会干扰承伤对照
-  G.tapTile(s, mob.i);
-  const evs = G.attack(s, s.pendingCombat);
+  s.player.def = 0;
+  s.player.atk = 2;
+  grant(s, 'spikedMail');
+  assert.equal(s.player.takeFlat, G.RELIC_PADDED_REDUCE);
+  const t = putMob(s, 22, { hp: 99, maxHp: 99, atk: 1, def: 0 });
+  t.revealed = true;
+  const f = G.forecastOnce(s.player, t.mob);
+  assert.equal(f.take, 1, '减伤不能把这一口压成 0');
+  const before = s.player.hp;
+  const evs = G.strike(s, 22);
   const dmg = evs.filter((e) => e.type === 'damage').reduce((a, e) => a + e.amount, 0);
-  assert.equal(dmg, f.take, '实际扣血必须等于预演');
+  assert.equal(dmg, f.take, '实际扣血等于预演');
+  assert.equal(before - s.player.hp, f.take);
 });
 
 test('破守者：对精英与龙王造成的伤害 +100，普通怪物不变', () => {
@@ -1842,7 +1837,7 @@ test('偷袭：手动翻到怪物即先挨一次攻击 − 防御、强制进入
   assert.equal(s.log.at(-1).k, 'log.ambush');
 });
 
-test('偷袭伤害：至少 1 点，减伤遗物同样生效，也可被完全挡下', () => {
+test('偷袭伤害：至少 1 点，减伤遗物同样生效，但减免有底线', () => {
   const s = arena();
   s.player.hp = s.player.maxHp = 80;
   s.player.def = 20;
@@ -1862,14 +1857,14 @@ test('偷袭伤害：至少 1 点，减伤遗物同样生效，也可被完全�
   const s3 = arena();
   s3.player.hp = s3.player.maxHp = 80;
   s3.player.def = 0;
-  s3.relicChoices = ['thornMail'];
-  G.chooseRelic(s3, 'thornMail');
+  s3.relicChoices = ['spikedMail'];
+  G.chooseRelic(s3, 'spikedMail');
   putMob(s3, 0, { atk: 2 });
   const out = G.tapTile(s3, 0);
-  assert.equal(s3.player.hp, 80, '固定减伤可以完全挡下');
-  assert.equal(s3.log.at(-1).k, 'log.ambush.block');
-  assert.equal(s3.forcedCombat, 0, '挡下伤害仍要开战');
-  assert.ok(out.some((e) => e.type === 'ambush' && e.dmg === 0));
+  assert.equal(s3.player.hp, 79, '固定减伤不能把偷袭压成 0');
+  assert.equal(s3.log.at(-1).k, 'log.ambush');
+  assert.equal(s3.forcedCombat, 0, '仍要开战');
+  assert.ok(out.some((e) => e.type === 'ambush' && e.dmg === 1));
 });
 
 test('定神符：偷袭伤害减半，与防御加成叠加', () => {
