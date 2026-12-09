@@ -363,8 +363,8 @@ function renderHud() {
   el.sanityChip.classList.toggle('is-despair', sState === 'despair');
   el.sanityChip.setAttribute('aria-label', tr('ui.hud.sanity.aria', { n: sane }));
   const tags = [];
-  if (p.burn) tags.push(tr('ui.status.burn', { n: p.burn.turns }));
-  if (p.poison) tags.push(tr('ui.status.poison', { n: p.poison.turns }));
+  if (p.burn) tags.push(tr('ui.status.burn', { turns: p.burn.turns, dmg: p.burn.dmg }));
+  if (p.poison) tags.push(tr('ui.status.poison', { turns: p.poison.turns, dmg: p.poison.dmg }));
   if (p.defBreak) tags.push(tr('ui.status.defBreak', { n: p.defBreak.turns }));
   if (p.focus > 0) tags.push(tr('ui.status.focus', { n: p.focus }));
   if (p.antidotes > 0) tags.push(tr('ui.status.antidote', { n: p.antidotes }));
@@ -612,6 +612,8 @@ function openDetail(i) {
     if (t.kind === 'mini') rows.push(`<p class="help-p">${tr('ui.detail.mob.mini')}</p>`);
     if (t.kind === 'boss') rows.push(`<p class="help-p">${tr('ui.detail.mob.boss')}</p>`);
     if (t.summoned) rows.push(`<p class="help-p">${tr('ui.detail.mob.summoned')}</p>`);
+    if (m.burn) rows.push(`<p class="help-p">${tr('ui.detail.mob.burn', { n: m.burn })}</p>`);
+    if (m.poison) rows.push(`<p class="help-p">${tr('ui.detail.mob.poison', { n: m.poison })}</p>`);
     if (m.aura) rows.push(`<p class="help-p">${tr('ui.detail.mob.aura', { atk: m.aura.atk, def: m.aura.def })}</p>`);
     if (m.reviveHp && !m.revived) rows.push(`<p class="help-p">${tr('ui.detail.mob.revive', { hp: m.reviveHp })}</p>`);
     const theme = G.themeOf(S);
@@ -1184,8 +1186,8 @@ function openCombat(i) {
   const saneNow = Number.isFinite(p.sanity) ? p.sanity : G.SANITY_START;
   const saneTag = tr('ui.hud.sanity', { n: saneNow }) + (G.sanityState(S) ? '（' + tr('ui.hud.sanity.' + G.sanityState(S)) + '）' : '');
   const stTags = [saneTag];
-  if (p.burn) stTags.push(tr('ui.status.burn', { n: p.burn.turns }));
-  if (p.poison) stTags.push(tr('ui.status.poison', { n: p.poison.turns }));
+  if (p.burn) stTags.push(tr('ui.status.burn', { turns: p.burn.turns, dmg: p.burn.dmg }));
+  if (p.poison) stTags.push(tr('ui.status.poison', { turns: p.poison.turns, dmg: p.poison.dmg }));
   if (p.defBreak) stTags.push(tr('ui.status.defBreak', { n: p.defBreak.turns }));
   if (p.focus > 0) stTags.push(tr('ui.status.focus', { n: p.focus }));
   if (p.antidotes > 0) stTags.push(tr('ui.status.antidote', { n: p.antidotes }));
@@ -1195,6 +1197,8 @@ function openCombat(i) {
       ${tag ? `<span class="cpop-tag">${tag}</span>` : ''}
       ${drop ? `<span class="cpop-drop">${drop}</span>` : ''}
       ${m.mini ? `<span class="cpop-drop pierce">${tr('ui.combat.trait.pierce')}</span>` : ''}
+      ${m.burn ? `<span class="cpop-drop burn">${tr('ui.combat.trait.burn', { n: m.burn })}</span>` : ''}
+      ${m.poison ? `<span class="cpop-drop poison">${tr('ui.combat.trait.poison', { n: m.poison })}</span>` : ''}
       ${forced ? '' : `<button class="cpop-x" data-sheet="close" aria-label="${tr('ui.btn.close')}">×</button>`}
     </div>
     <div class="cpop-hprow" data-side="you" data-max="${p.maxHp}">

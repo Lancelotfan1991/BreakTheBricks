@@ -1315,7 +1315,7 @@ test('理智：偷袭大量扣、受伤少量扣，低理智会降攻防', () =>
   s.player.def = 0;
   G.tapTile(s, 22);
   assert.equal(s.player.sanity, G.SANITY_START - 2, '偷袭扣 2 点理智');
-  s.player.sanity = 61; s.sanityFloorLoss = 0;
+  s.player.sanity = 61;
   G.loseSanity(s, 2, []);
   assert.equal(G.sanityState(s), 'panic');
   const base = s.player.atk;
@@ -1323,7 +1323,7 @@ test('理智：偷袭大量扣、受伤少量扣，低理智会降攻防', () =>
   s.player.sanity = 19;
   assert.equal(G.sanityState(s), 'despair');
   assert.equal(G.atkOf(s), Math.max(1, base - 2), '绝望攻击再 −1');
-  assert.equal(G.defOf(s), s.player.def, '绝望只降攻击，防御由破防负责');
+  assert.equal(G.defOf(s), Math.max(0, s.player.def - 1), '绝望防御 −1');
 });
 
 test('状态：燃烧可被护盾吸收，中毒无视护盾，解毒药剂清除', () => {
@@ -1336,27 +1336,29 @@ test('状态：燃烧可被护盾吸收，中毒无视护盾，解毒药剂清�
   assert.equal(s.player.hp, 20);
   G.tickStatuses(s, []);
   assert.equal(s.player.hp, 19, '燃烧第二口落到生命');
-  s.player.poison = { turns: 10 };
+  s.player.poison = { turns: 10, dmg: 2 };
   s.player.shield = 5;
   G.tickStatuses(s, []);
-  assert.equal(s.player.hp, 18, '中毒无视护盾');
+  assert.equal(s.player.hp, 17, '中毒无视护盾并按技能值扣血');
   s.player.gold = 100;
   G.buy(s, 'antidote');
   assert.equal(s.player.poison, null);
   grant(s, 'wormwood');
-  G.applyPoison(s);
-  assert.equal(s.player.poison.turns, 7, '苦艾囊缩短中毒');
+  G.applyPoison(s, 3);
+  assert.equal(s.player.poison.dmg, 2, '苦艾囊降低中毒伤害');
+  assert.equal(s.player.poison.turns, 10);
 });
 
 test('状态来源：偷袭的蜘蛛施毒、小 BOSS 还手破防；专注与英勇加攻', () => {
   const s = arena(162);
   s.player.maxHp = s.player.hp = 30;
-  const t = putMob(s, 22, { hp: 99, maxHp: 99, atk: 1, def: 0, icon: 'spider', mini: true });
+  const t = putMob(s, 22, { hp: 99, maxHp: 99, atk: 1, def: 0, icon: 'spider', mini: true, poison: 2 });
   s.player.def = 0;
   G.tapTile(s, 22);
   assert.ok(s.player.poison, '偷袭的蜘蛛会施毒');
   assert.ok(s.player.defBreak, '小 BOSS 还手时破防');
   assert.ok(G.defOf(s) < s.player.def || s.player.def === 0);
+  s.player.sanity = 80;
   s.player.focus = G.FOCUS_TURNS;
   assert.equal(G.atkOf(s), s.player.atk + 1, '专注攻击 +1');
   s.player.sanity = 81;
@@ -3306,6 +3308,7 @@ test('天赋：开局必须选一次，选定后锁定且不可重复', () => {
 test('角斗士：场上仅 1 只存活怪物时攻击翻倍，预演与实际结算一致', () => {
   const s = fresh('normal', 11);
   G.chooseTalent(s, 'gladiator');
+  s.player.sanity = 80;
   s.player.atk = 10; s.player.hp = 999; s.player.maxHp = 999;
   const put = (i) => { s.tiles[i].revealed = true; s.tiles[i].mob = { id: 'bat', hp: 999, atk: 0, def: 2, xp: 0, gold: 0 }; };
   assert.equal(G.visibleMobs(s), 0);

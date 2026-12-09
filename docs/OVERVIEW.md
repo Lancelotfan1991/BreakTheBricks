@@ -115,8 +115,8 @@
 | 流血的匣子 | 每局一处（4–26 非 Boss 层）。分段伸手：5 / 10 / 15 / 20 生命依次换普通 / 稀有 / 史诗 / 史诗+25 金，收手后匣子消失、不能返回；攻击 ≥30 可砸开，转为无法回避的精英战 | `BOX_STAGES`、`BOX_BREAK_ATK`、`boxChoose` |
 | 抢劫 | 遗物商店里连续点 10 次买不起的货 → 店主掀柜台：无法回避的精英战；胜利后拿走剩余全部遗物，且本局不再生成遗物商店 | `buyRelicOffer` 的 `t.deny`、`robShop`、`s.shopRobbed` |
 | 临时护盾 | 先于生命承受战斗伤害（陷阱/火/图腾不吸盾），每进入新层清空，上限 6。护盾药剂 +3（盾芯 +2）、守夜灯每层 +2；城垛在盾 > 0 时攻击 +1 | `SHIELD_CAP`、`gainShield`、`wardLantern` / `shieldCore` / `bastion` |
-| 理智 | 0–100，开局 80。潜入新层 −1、偷袭 −2、战斗挨打 −1，每层最多扣 3；完美识破 +5。>80 英勇（攻 +1），<60 恐慌（攻 −1），<20 绝望（攻击再降） | `SANITY_*`、`loseSanity` / `gainSanity` |
-| 状态 | 燃烧：每回合灼伤并衰减，可被护盾吸收；中毒：每回合 1 点、无视护盾、可被解毒药剂清除；破防：防御下降；专注：完美识破后攻击 +1 数回合 | `applyBurn` / `applyPoison` / `applyDefBreak` / `tickStatuses` |
+| 理智 | 0–100，开局 100。潜入新层 −1、偷袭 −2、战斗挨打 −1；完美识破 +5。>80 英勇（攻 +1），<60 恐慌（攻 −1），<20 绝望（攻防都再降，与破防叠加） | `SANITY_*`、`loseSanity` / `gainSanity` |
+| 状态 | 着火/剧毒来自怪物技能值（例如着火 3、剧毒 6）：着火每回合按技能值灼伤并衰减、可被护盾吸收；剧毒每回合按技能值扣血、无视护盾、持续 10 回合；破防降防；专注完美识破后攻击 +1；解毒药剂可清毒 | `applyBurn` / `applyPoison` / `applyDefBreak` / `tickStatuses` |
 | 解毒药剂 | 商店/补给事件出售；中毒时立即清除，否则收进背包，下次中毒自动使用 | `SHOP.antidote`、`applyPoison` |
 
 存档：以上字段都有默认值，旧档可继续（`deserialize` 里补齐 `pendingWheel` / `pendingSacrifice` / `shield` / `doll` / `box` / `sanity` / `burn` / `poison` / `defBreak` / `focus` / `antidotes` / `shopRobbed`）。
