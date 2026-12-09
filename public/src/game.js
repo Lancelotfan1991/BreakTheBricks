@@ -71,7 +71,8 @@ export const RELIC_MORALE_CAP = 2;     // 夺气：旗帜换攻击削减的上�
 export const RELIC_MIND_XP = 10;       // 全识：完美识破的额外经验
 export const RELIC_MIND_DEF = 1;       // 全识：完美识破再削防御
 export const RELIC_SURVEY_CAP = 2;     // 测绘师：卷轴探明威胁换攻击的上限
-export const RELIC_VIGOR_STEP = 4;    // 血气方刚：每 12 点生命上限换 1 攻击
+export const RELIC_VIGOR_STEP = 4;    // 血气方刚：每 4 点生命上限换 1 攻击
+export const RELIC_VIGOR_CAP = 3;     // 血气方刚：派生攻击上限
 export const RELIC_RECOIL = 2;         // 反震甲：每次被反击反弹的伤害
 export const STRATA_DEF = 1;           // 层岩誓约：每下行一层的防御成长
 export const STRATA_HP = 1;            // 层岩誓约：每下行一层的生命上限成长
@@ -324,7 +325,8 @@ export const RELIC_VOW_DEF = 2;         // 静默誓约：防御加成
 export const RELIC_VOW_ATK = 2;         // 静默誓约：攻击代价
 export const GREEDY_HEART_SHOP = 1.2;   // 贪婪之心：商店价格倍率
 export const RELIC_BOUNTY_GOLD = 2;     // 赏金令：每次击杀额外金币
-export const RELIC_MIDAS_STEP = 12;     // 点金手：每 30 金币换 1 攻击与 1 防御
+export const RELIC_MIDAS_STEP = 12;     // 点金手：每 12 金币换 1 攻击与 1 防御
+export const RELIC_MIDAS_CAP = 3;      // 点金手：派生攻防上限
 export const RELIC_DEED_GOLD = 8;      // 矿脉契：每次下行的金币
 export const RELIC_INTEREST_RATE = 0.1; // 高利贷：每次下行按当前金币结算的利息
 export const RELIC_AMBUSH_HALF = 0.5;   // 定神符：偷袭伤害减半
@@ -518,7 +520,7 @@ const RELIC_PARAMS = {
   siegeBreak: { cap: RELIC_SIEGE_CAP },
   moraleBreak: { cap: RELIC_MORALE_CAP },
   recoilMail: { n: RELIC_RECOIL },
-  vigor: { step: RELIC_VIGOR_STEP },
+  vigor: { step: RELIC_VIGOR_STEP, cap: RELIC_VIGOR_CAP },
   heartEater: { gain: RELIC_HEART_GAIN, hp: RELIC_HEART_GAIN * RELIC_HEART_CAP },
   warPaint: { atk: RELIC_PAINT_ATK, hp: RELIC_PAINT_HP },
   whetstone: { atk: RELIC_WHETSTONE_ATK },
@@ -529,7 +531,7 @@ const RELIC_PARAMS = {
   pennant: { n: RELIC_PENNANT_FLAGS, cap: FLAG_BONUS_CAP },
   lootSack: { gold: RELIC_LOOT_SACK_GOLD },
   bounty: { gold: RELIC_BOUNTY_GOLD },
-  midas: { step: RELIC_MIDAS_STEP },
+  midas: { step: RELIC_MIDAS_STEP, cap: RELIC_MIDAS_CAP },
   deed: { gold: RELIC_DEED_GOLD },
   usury: { pct: Math.round(RELIC_INTEREST_RATE * 100) },
   powderKeg: { dmg: RELIC_POWDER_DMG },
@@ -2400,12 +2402,12 @@ export function syncRelicMods(s) {
   p.thorns = (hasRelic(s, 'recoilMail') ? RELIC_RECOIL : 0) + (hasRelic(s, 'thornMail') ? RELIC_THORN_MAIL : 0);
   // 血气方刚是派生值：按 maxHp 重算目标加成，只写回差额，重复同步才不会越叠越多
   // 小数值下派生攻击必须封顶，否则血上限/金币一涨就是几十点攻击
-  const want = hasRelic(s, 'vigor') ? Math.min(3, Math.floor(p.maxHp / RELIC_VIGOR_STEP)) : 0;
+  const want = hasRelic(s, 'vigor') ? Math.min(RELIC_VIGOR_CAP, Math.floor(p.maxHp / RELIC_VIGOR_STEP)) : 0;
   p.atk += want - p.atkBonus;
   p.atkBonus = want;
   // 点金手同理：金币随时会被花掉，按当前持有量重算差额，花掉就收回加成。
   // 派生攻防不进 addAtk：它们会随金币/血上限回落，反复涨落不该白赚角斗士的 +1。
-  const goldWant = hasRelic(s, 'midas') ? Math.min(3, Math.floor(p.gold / RELIC_MIDAS_STEP)) : 0;
+  const goldWant = hasRelic(s, 'midas') ? Math.min(RELIC_MIDAS_CAP, Math.floor(p.gold / RELIC_MIDAS_STEP)) : 0;
   const goldDiff = goldWant - (p.goldBonus || 0);
   p.atk += goldDiff;
   p.def += goldDiff;

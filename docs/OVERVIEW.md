@@ -646,11 +646,11 @@ npm run dev            # node tools/serve.mjs → http://localhost:5173（PORT �
 | **主题（theme）** | 区域机制：`inferno` 火场 / `totem` 图腾 / `grave` 墓园复活。首区无主题；第 10、20 层 Boss 后各二选一 | `THEMES`，`game.js:18`；`themePairFor`，`game.js:27` |
 | **机关（hazard）** | 叠加在地板上的额外层级：石墙、火、三种图腾、墓园复活、大地之门。不替代格子内容、不改变数字语义 | 3.8 节；`HAZARD_TICK`，`game.js:64` |
 | **事件格** | 每层 1 个、生成即亮、非威胁：消耗品商店 / 遗物商店 / 属性神龛。各有库存，买空即熄 | `EVENT_KINDS`，`game.js:67` |
-| **钥匙守卫（elite）** | 每层 1 只（第 2 层起、非 Boss 层），持钥匙；遗物层击杀后在地上留三选一 | `game.js:707`；`killMob`，`game.js:1718` 附近 |
+| **钥匙守卫（elite）** | 每层 1 只（第 2 层起、非 Boss 层），持钥匙；击杀只掉钥匙，**不掉遗物** | `game.js:707`；`killMob`，`game.js:1718` 附近 |
 | **龙王（boss）** | 第 10/20/30 层的首领，生成即亮、不计入数字、不偷袭；非最终层倒下后解封阶梯并给主题/遗物 | `ensureBoard`，`game.js:777`；`defeatBoss`，`game.js:2063` |
 | **大地之门** | 全局限 1 次的回退入口，退回 5 层（避开 Boss 层），不给下楼奖励 | `useDoor`，`game.js:1841`；`doorTarget`，`game.js:973` |
 | **深度定价** | 本次新增：单价 = 基准 × `shopDepthMult(层)` × 遗物倍率，同层内不变 | `shopDepthMult`，`game.js:107` |
-| **遗物三选一** | 守卫/龙王掉落的遗物留在地上，走上去点开才抽 3 件（可付费重置） | `offerRelics`，`game.js:2165`；`ui.js:409` |
+| **遗物三选一** | 小 BOSS（5/15/25）与关底首领（10/20/30）留下的遗物宝箱，走上去点开才抽 3 件（可付费重置） | `offerRelics`，`game.js:2165`；`ui.js:409` |
 
 ---
 
