@@ -68,7 +68,10 @@ test('每层实体数量符合规划，且阶梯/守卫/龙王存在', () => {
       if (f >= 2 && !bossFloor) assert.equal(find(s, 'elite')[0].mob.elite, true);
       if (bossFloor) assert.equal(find(s, 'boss')[0].mob.boss, true);
       const occupied = s.tiles.filter((t) => t.kind !== 'empty').length;
-      const specials = p.walls + p.totemTypes.length + (p.door ? 1 : 0) + (p.event ? 1 : 0);
+      assert.equal(find(s, 'wheel').length, p.wheel ? 1 : 0);
+      assert.equal(find(s, 'sacrifice').length, p.sacrifice ? 1 : 0);
+      const specials = p.walls + p.totemTypes.length + (p.door ? 1 : 0) + (p.event ? 1 : 0)
+        + (p.wheel ? 1 : 0) + (p.sacrifice ? 1 : 0);
       assert.equal(occupied, p.monsters + p.traps + p.chests + p.drops + p.elite + p.boss + p.mini + p.stairs + p.altar + specials);
       assert.ok(p.monsters <= 20, `第 ${f} 层怪物数量应封顶`);
       assert.ok(p.traps <= 6, `第 ${f} 层陷阱数量应封顶`);
@@ -1164,12 +1167,12 @@ function grant(s, id) {
 const hiddenThreats = (s) => s.tiles.filter((t) => !t.revealed && ['monster', 'elite', 'trap', 'boss'].includes(t.kind));
 function atFloor(s, f) { s.floor = f; G.buildFloor(s); G.tapTile(s, 30); G.closePending(s); return s; }
 
-test('遗物表完整：58 件、id 唯一、分类与稀有度合法', () => {
-  assert.equal(G.RELICS.length, 58);
-  assert.equal(new Set(G.RELICS.map((r) => r.id)).size, 58);
+test('遗物表完整：61 件、id 唯一、分类与稀有度合法', () => {
+  assert.equal(G.RELICS.length, 61);
+  assert.equal(new Set(G.RELICS.map((r) => r.id)).size, 61);
   const byRarity = {};
   for (const r of G.RELICS) byRarity[r.rarity] = (byRarity[r.rarity] || 0) + 1;
-  assert.deepEqual(byRarity, { common: 25, rare: 20, epic: 13 }, '稀有度应呈普通多、史诗少的金字塔');
+  assert.deepEqual(byRarity, { common: 26, rare: 21, epic: 14 }, '稀有度应呈普通多、史诗少的金字塔');
   for (const r of G.RELICS) {
     assert.ok(G.RELIC_CATS.includes(r.cat), `${r.id} 分类非法`);
     assert.ok(G.RELIC_RARITY[r.rarity], `${r.id} 稀有度非法`);
@@ -1303,6 +1306,120 @@ test('荆棘甲：反伤 1 点，与反震甲线性叠加；甲衬提供 1 点�
   grant(s2, 'spikedMail');
   assert.equal(s2.player.takeFlat, G.RELIC_PADDED_REDUCE);
   assert.equal(s2.player.thorns, 0);
+});
+
+test('护盾：先于生命承伤，每层重置，守夜灯每层补 2', () => {
+  const s = fresh('normal', 130);
+  grant(s, 'wardLantern');
+  s.floor = 2; G.buildFloor(s);
+  assert.equal(s.player.shield, G.RELIC_SHIELD_LANTERN);
+  s.player.def = 0;
+  const t = putMob(s, 22, { hp: 99, maxHp: 99, atk: 3, def: 0 });
+  s.player.shield = 2;
+  const f = G.forecastOnce(s.player, t.mob);
+  assert.equal(f.absorb, 2, '护盾先吃这一口');
+  assert.equal(f.take, f.perHit - 2);
+  G.strike(s, 22);
+  assert.equal(s.player.shield, 0, '护盾被打空');
+  s.floor = 3; G.buildFloor(s);
+  assert.equal(s.player.shield, G.RELIC_SHIELD_LANTERN, '新层重新发盾');
+});
+
+test('护盾药剂：购买立刻加盾，盾芯额外 +2，城垛在盾大于 0 时攻击 +1', () => {
+  const s = fresh('normal', 131);
+  s.player.gold = 100;
+  const base = G.atkOf(s);
+  G.buy(s, 'shield');
+  assert.equal(s.player.shield, G.SHIELD_POTION_GAIN);
+  grant(s, 'shieldCore');
+  s.player.shield = 0;
+  G.buy(s, 'shield');
+  assert.equal(s.player.shield, G.SHIELD_POTION_GAIN + G.RELIC_SHIELD_CORE_BONUS);
+  grant(s, 'bastion');
+  assert.equal(G.atkOf(s), base + 1);
+  s.player.shield = 0;
+  assert.equal(G.atkOf(s), base, '盾空了城垛不再加攻');
+});
+
+
+test('隐藏事件位置：转盘与牺牲祭坛同局不同层，且都不在 Boss 层', () => {
+  for (let seed = 1; seed <= 40; seed++) {
+    const w = G.wheelFloorFor(seed), s = G.sacrificeFloorFor(seed);
+    assert.ok(w >= 6 && w <= 24 && !G.isBossFloor(w));
+    assert.ok(s >= 4 && s <= 26 && !G.isBossFloor(s));
+    assert.notEqual(w, s);
+  }
+});
+
+test('隐藏事件藏在砖下：翻开转盘/祭坛会直接进入对应抽屉', () => {
+  const s = fresh('normal', 150);
+  G.ensureBoard(s, 30);
+  for (const [kind, field] of [['wheel', 'pendingWheel'], ['sacrifice', 'pendingSacrifice']]) {
+    const i = 5;
+    const t = s.tiles[i];
+    t.kind = kind; t.revealed = false; t.used = false; t.fire = false; t.flagged = false;
+    s.pendingWheel = -1; s.pendingSacrifice = -1;
+    const evs = G.tapTile(s, i);
+    assert.equal(s[field], i);
+    assert.ok(evs.some((e) => e.type === kind));
+  }
+});
+
+test('转盘：结果落在权重表内，厄运人偶会降面板并标记本局诅咒', () => {
+  let doll = null;
+  for (let seed = 1; seed <= 300 && !doll; seed++) {
+    const s = fresh('normal', seed);
+    const t = s.tiles[0];
+    t.kind = 'wheel'; t.revealed = true; t.used = false;
+    const evs = G.spinWheel(s, 0);
+    assert.ok(evs.some((e) => e.type === 'wheelResult'));
+    assert.equal(t.used, true);
+    assert.equal(s.wheelUsed, true);
+    assert.equal(G.WHEEL_OUTCOMES[t.wheelIndex].id, t.wheelOutcome);
+    if (t.wheelOutcome === 'doll') doll = s;
+  }
+  assert.ok(doll, '300 个种子里应至少有一次厄运人偶');
+  assert.equal(doll.doll, true);
+  assert.ok(doll.player.maxHp >= 1);
+});
+
+test('牺牲祭坛：三项各一次，扣当前上限 30%，生命不够时拒绝', () => {
+  const s = fresh('normal', 140);
+  const t = s.tiles[0];
+  t.kind = 'sacrifice'; t.revealed = true; t.used = false;
+  s.player.hp = s.player.maxHp;
+  const cost = G.sacrificeCost(s);
+  const atk0 = s.player.atk;
+  G.sacrificeChoose(s, 0, 'atk');
+  assert.equal(s.player.atk, atk0 + 1);
+  assert.equal(s.player.hp, s.player.maxHp - cost);
+  assert.equal(G.sacrificeChoose(s, 0, 'atk').length, 0, '同一项只能献祭一次');
+  G.sacrificeChoose(s, 0, 'def');
+  G.sacrificeChoose(s, 0, 'hp');
+  assert.equal(t.used, true, '三项用完祭坛熄灭');
+  s.player.hp = 1;
+  const t2 = s.tiles[1]; t2.kind = 'sacrifice'; t2.revealed = true;
+  assert.equal(G.sacrificeChoose(s, 1, 'atk').length, 0, '生命不够时拒绝');
+});
+
+test('抢劫：连点 10 次买不起的遗物开启，战胜店主拿走剩余货，本局封店', () => {
+  const s = fresh('normal', 141);
+  const t = s.tiles[0];
+  t.kind = 'shopRelic'; t.revealed = true; t.used = false;
+  t.relicOffer = ['whetstone', 'ribguard', 'bloodSac'];
+  t.stock = { relic: 3 };
+  s.player.gold = 0;
+  for (let k = 0; k < 10; k++) G.eventBuy(s, 0, 'relic', 'whetstone');
+  assert.equal(t.robbery, true);
+  const evs = G.robShop(s, 0);
+  assert.ok(evs.some((e) => e.type === 'robbery'));
+  assert.equal(t.kind, 'monster');
+  assert.equal(s.shopRobbed, true);
+  assert.equal(s.forcedCombat, 0);
+  t.mob.hp = 1;
+  G.strike(s, 0);
+  assert.deepEqual(s.relics.sort(), ['bloodSac', 'ribguard', 'whetstone'].sort());
+  assert.equal(t.robLoot, null);
 });
 
 test('号旗：旗子上限 +1，可与旗手纹章叠加', () => {

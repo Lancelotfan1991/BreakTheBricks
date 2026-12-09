@@ -4,6 +4,7 @@ import {
   createRun, tapTile, attack, usePotion, eventBuy, altarChoose, tryDescend, closePending, useDoor,
   forecast, neighbors, canDescend, SIZE, MAX_FLOOR, shopPrice, setMode, chooseRelic, chooseLevel,
   levelChoiceStat, levelChoiceAmount, chooseTalent, atkOf, wallOpen, chooseTheme,
+  spinWheel, sacrificeChoose, sacrificeCost,
   toggleFlag, flagCap, flagBonusLeft, ALTAR_FLAG_BONUS, RELIC_SURVEY_CAP, EVENT_ITEMS,
   relicById, relicPrice,
 } from '../public/src/game.js';
@@ -217,6 +218,15 @@ export function playRun(difficulty, seed, verbose = false, prefer = null, build 
     if (s.levelChoices) { run(chooseLevel, pickLevel(s)); continue; }
     if (s.relicChoices) { run(chooseRelic, pickRelic(s, build || prefer)); continue; }
     if (s.themeChoices) { run(chooseTheme, pickTheme(s)); continue; }
+    if (s.pendingWheel >= 0) { run(spinWheel, s.pendingWheel); continue; }
+    if (s.pendingSacrifice >= 0) {
+      const p = s.player;
+      const cost = sacrificeCost(s);
+      const choice = p.hp > cost ? ['atk', 'def', 'hp'].find((k) => !s.sacrifice[k]) : null;
+      if (choice) run(sacrificeChoose, s.pendingSacrifice, choice);
+      else { run(closePending); }
+      continue;
+    }
     if (s.pendingAltar >= 0) {
       const p = s.player;
       // 加满上限后旗帜祝福会被拒绝且不消耗祭坛，必须换一个选项，否则 pendingAltar 永远关不掉

@@ -13,6 +13,8 @@ const el = {
   frame: document.querySelector('.board-frame'),
   floorNum: $('#floorNum'), floorName: $('#floorName'), floorSub: $('#floorSub'),
   hpFill: $('#hpFill'), hpText: $('#hpText'), hpBar: document.querySelector('.hud-hp'), hpCells: $('#hpCells'),
+  shieldChip: $('#shieldChip'), shieldVal: $('#shieldVal'),
+  dollChip: $('#dollChip'),
   atk: $('#atkVal'), def: $('#defVal'), gold: $('#goldVal'), lv: $('#lvNum'), ring: $('#xpRing'),
   threat: $('#threatVal'), threatChip: $('#threatChip'), keyChip: $('#keyChip'), themeChip: $('#themeChip'),
   potion: $('#potionCount'), bomb: $('#bombCount'), scroll: $('#scrollCount'), flag: $('#flagCount'),
@@ -209,7 +211,11 @@ function tileView(t) {
     if (t.kind === 'shopSupply') { cls += ' tile-event tile-supply tile-pick'; n = t.n; inner = svg('stall') + iconNum(n); return { cls, inner, n, label }; }
     if (t.kind === 'shopRelic') { cls += ' tile-event tile-relicshop tile-pick'; n = t.n; inner = svg('relic') + iconNum(n); return { cls, inner, n, label }; }
     if (t.kind === 'shrine') { cls += ' tile-event tile-shrine tile-pick'; n = t.n; inner = svg('altar') + iconNum(n); return { cls, inner, n, label }; }
+    if (t.kind === 'wheel') { cls += ' tile-event tile-wheel tile-pick'; n = t.n; inner = svg('wheel') + iconNum(n); return { cls, inner, n, label }; }
+    if (t.kind === 'sacrifice') { cls += ' tile-event tile-sacrifice tile-pick'; n = t.n; inner = svg('altar') + iconNum(n); return { cls, inner, n, label }; }
   }
+  if (t.kind === 'wheel' && t.used) { cls += ' tile-event tile-wheel tile-used'; inner = svg('wheel'); n = t.n; return { cls, inner, n, label }; }
+  if (t.kind === 'sacrifice' && t.used) { cls += ' tile-event tile-sacrifice tile-used'; inner = svg('altar'); n = t.n; return { cls, inner, n, label }; }
   // 占用失效后必须和空地一样给出邻雷数，否则这些格子会成为推断雷位的信息黑洞
   n = t.n;
   cls += t.kind === 'empty' ? (n ? '' : ' tile-empty') : ' tile-dead';
@@ -344,6 +350,11 @@ function renderHud() {
   atkChip.title = atkNow !== p.atk ? tr('ui.hud.atk.double', { atk: atkNow, base: p.atk }) : '';
   atkChip.setAttribute('aria-label', tr(atkNow !== p.atk ? 'ui.hud.atk.double' : 'ui.hud.atk', { atk: atkNow, base: p.atk }));
   // 祭坛借走的防御要让人看见「是借的」，否则玩家会以为永久亏了
+  el.dollChip.hidden = !S.doll;
+  if (S.doll) el.dollChip.setAttribute('aria-label', tr('ui.chip.doll.aria'));
+  el.shieldChip.hidden = !(p.shield > 0);
+  el.shieldVal.textContent = p.shield || 0;
+  if (p.shield > 0) el.shieldChip.setAttribute('aria-label', tr('ui.hud.shield.aria', { n: p.shield }));
   const defChip = el.def.parentElement;
   defChip.classList.toggle('debt', S.defDebt > 0);
   defChip.title = S.defDebt > 0 ? tr('ui.hud.def.debt', { n: S.defDebt }) : '';
@@ -987,6 +998,8 @@ function openDrawers() {
   if (S.pendingCombat >= 0) { openCombat(S.pendingCombat); return true; }
   if (S.pendingAltar >= 0) { openAltar(S.pendingAltar); return true; }
   if (S.pendingDoor >= 0) { openDoor(S.pendingDoor); return true; }
+  if (S.pendingWheel >= 0) { openWheel(S.pendingWheel); return true; }
+  if (S.pendingSacrifice >= 0) { openSacrifice(S.pendingSacrifice); return true; }
   if (S.pendingEvent >= 0) { openEvent(S.pendingEvent); return true; }
   if (S.themeChoices) { openTheme(); return true; }
   return false;
@@ -1118,9 +1131,13 @@ function openCombat(i) {
   const tag = t.kind === 'boss' ? tr('ui.combat.tag.boss')
     : t.kind === 'mini' ? tr('ui.combat.tag.mini')
       : t.kind === 'elite' ? tr('ui.combat.tag.elite') : '';
-  const ambushDmg = forced ? G.ambushDamage(p, m) : 0;
+  const ambushRaw = forced ? G.ambushDamage(p, m) : 0;
+  const ambushAbs = Math.min(Math.max(0, p.shield || 0), ambushRaw);
+  const ambushDmg = ambushRaw - ambushAbs;
   const ambushNote = forced
-    ? tr(ambushDmg > 0 ? 'ui.combat.ambush.note' : 'ui.combat.ambush.note.block', { n: ambushDmg })
+    ? (ambushDmg > 0 ? tr('ui.combat.ambush.note', { n: ambushDmg })
+      : ambushAbs > 0 ? tr('ui.combat.ambush.note.shield', { n: ambushAbs })
+        : tr('ui.combat.ambush.note.block'))
     : '';
   // 格子血条：每格 1 血（上限超过 20 时每格 ceil(max/20) 血）。
   // 「这一击会掉的格子」直接变暗，不用读字就知道要付几格。
@@ -1157,7 +1174,7 @@ function openCombat(i) {
     <div class="cpop-hprow" data-side="you" data-max="${p.maxHp}">
       <span class="who">${tr('ui.combat.me')}</span>
       ${cellRow(p.hp, p.maxHp, f.take)}
-      <span class="num">${p.hp}/${p.maxHp}</span>
+      <span class="num">${p.hp}/${p.maxHp}${p.shield > 0 ? `<i class="sh">${tr('ui.combat.shield', { n: p.shield })}</i>` : ''}</span>
     </div>
     <div class="cpop-hprow" data-side="foe" data-max="${m.maxHp}">
       <span class="who">${tr('ui.combat.foe')}</span>
@@ -1170,6 +1187,7 @@ function openCombat(i) {
       ${statChip('sparkle', tr('ui.combat.stat.xp'), m.xp)}
       ${statChip('coin', tr('ui.combat.stat.gold'), m.gold)}
     </div>
+    ${f.absorb > 0 ? `<p class="cpop-warn shield">${tr('ui.combat.shield.absorb', { n: f.absorb })}</p>` : ''}
     ${f.lethal && !forced ? `<p class="cpop-warn">${tr('ui.combat.once.lethal', { take: f.take, hp: p.hp })}</p>` : ''}
     ${auraNote ? `<p class="cpop-warn">${auraNote}</p>` : ''}
     ${ambushNote ? `<p class="cpop-warn">${ambushNote}</p>` : ''}
@@ -1295,11 +1313,12 @@ function openEvent(i) {
           const r = G.relicById(rid);
           const price = G.relicPrice(S, r.rarity);
           const owned = G.hasRelic(S, rid);
-          const can = !owned && p.gold >= price;
+          const can = !t.robbery && !owned && p.gold >= price;
           if (!owned) anyForSale = true;
           if (can) anyAffordable = true;
           const priceTx = owned ? tr('ui.event.relic.owned') : `${svg('coin')}${price}`;
-          return `<button class="rcard" data-sheet="eventBuy" data-i="${i}" data-id="relic" data-relic="${rid}" style="--rc:${G.RELIC_RARITY[r.rarity].color}" ${can ? '' : 'disabled'}>
+          // 买不起的卡不能 disabled：店主抢劫的触发方式就是连点买不起的货，disabled 会让它永远触发不了
+          return `<button class="rcard" data-sheet="eventBuy" data-i="${i}" data-id="relic" data-relic="${rid}" style="--rc:${G.RELIC_RARITY[r.rarity].color}" ${owned || t.robbery ? 'disabled' : ''}>
             <span class="rcard-rar">${G.rarityName(r.rarity)}</span>
             <span class="rcard-ic">${svg(r.icon)}</span>
             <b class="rcard-name">${G.relicName(r)}</b>
@@ -1345,7 +1364,76 @@ function openEvent(i) {
     ${statline}
     ${hint}
     ${rows}
+    ${kind === 'shopRelic' && t.robbery ? `<button class="opt opt-danger" data-sheet="robShop" data-i="${i}">
+      <span class="opt-ic">${svg('sword')}</span>
+      <span class="opt-tx"><b>${tr('ui.event.robbery')}</b><span>${tr('ui.event.robbery.sub')}</span></span>
+    </button>` : ''}
     <div class="sheet-actions"><button class="btn btn-ghost" data-sheet="skip">${tr('ui.event.leave')}</button></div>`);
+  audio.play('altar');
+}
+
+
+/* ─────────── 隐藏事件：命运转盘 / 牺牲祭坛 ─────────── */
+const WHEEL_COLORS = ['#ffab2e', '#7dff5a', '#3fe0ff', '#ff4fd8', '#ffd54a', '#c9a3ff', '#ff3b5c', '#8fd8ff', '#8d7ba3'];
+
+function openWheel(i) {
+  const outs = G.WHEEL_OUTCOMES;
+  const seg = 360 / outs.length;
+  const grad = outs.map((o, k) => `${WHEEL_COLORS[k % WHEEL_COLORS.length]} ${k * seg}deg ${(k + 1) * seg}deg`).join(',');
+  const legend = outs.map((o, k) => `<span><i class="wheel-dot" style="background:${WHEEL_COLORS[k % WHEEL_COLORS.length]}"></i>${tr('ui.wheel.seg.' + o.id)}</span>`).join('');
+  openSheet('wheel', `
+    <div class="sheet-head">
+      <div><h2 class="sheet-title">${tr('ui.wheel.title')}</h2><p class="sheet-sub">${tr('ui.wheel.sub')}</p></div>
+      <button class="icon-btn sheet-close" data-sheet="skip" aria-label="${tr('ui.btn.close')}">${svg('close')}</button>
+    </div>
+    <div class="wheel-stage">
+      <span class="wheel-pointer" aria-hidden="true"></span>
+      <div class="wheel-rotor" id="wheelRotor" style="background:conic-gradient(${grad})"></div>
+    </div>
+    <div class="wheel-legend">${legend}</div>
+    <div class="sheet-actions"><button class="btn btn-primary" data-sheet="wheelSpin" data-i="${i}">${svg('wheel')}<span>${tr('ui.wheel.spin')}</span></button></div>`);
+  audio.play('altar');
+}
+
+function showWheelResult(i) {
+  const t = S.tiles[i];
+  if (!t || !t.wheelOutcome) return;
+  const o = G.WHEEL_OUTCOMES[t.wheelIndex] || {};
+  const relics = (t.wheelRelics || []).map((id) => { const r = G.relicById(id); return r ? G.relicName(r) : null; }).filter(Boolean);
+  let line = tr('ui.wheel.result.' + t.wheelOutcome, o);
+  if (relics.length) line += '：' + relics.join('、');
+  openSheet('wheel', `
+    <div class="sheet-head">
+      <div><h2 class="sheet-title">${tr('ui.wheel.title')}</h2><p class="sheet-sub">${tr('ui.wheel.seg.' + t.wheelOutcome)}</p></div>
+    </div>
+    <p class="wheel-result">${line}</p>
+    <div class="sheet-actions"><button class="btn btn-primary" data-sheet="skip">${tr('ui.wheel.done')}</button></div>`);
+  audio.play(t.wheelOutcome === 'doll' ? 'hit' : 'altar');
+}
+
+function openSacrifice(i) {
+  const t = S.tiles[i], p = S.player;
+  const cost = G.sacrificeCost(S);
+  const row = (id, icon, key) => {
+    const used = S.sacrifice[id];
+    const poor = p.hp <= cost;
+    const off = used || poor;
+    return `<button class="opt${off ? ' is-off' : ''}" data-sheet="sacrifice" data-i="${i}" data-choice="${id}" ${off ? 'disabled' : ''}>
+      <span class="opt-ic">${svg(icon)}</span>
+      <span class="opt-tx"><b>${tr('ui.sacrifice.opt.' + id, { cost })}</b><span>${tr(key)}</span></span>
+      <span class="opt-stock">${used ? tr('ui.sacrifice.used') : ''}</span>
+    </button>`;
+  };
+  openSheet('sacrifice', `
+    <div class="sheet-head">
+      <div><h2 class="sheet-title">${tr('ui.sacrifice.title')}</h2><p class="sheet-sub">${tr('ui.sacrifice.sub')}</p></div>
+      <button class="icon-btn sheet-close" data-sheet="skip" aria-label="${tr('ui.btn.close')}">${svg('close')}</button>
+    </div>
+    <div class="statline">${tr('ui.event.stat.hp')} <b>${p.hp}/${p.maxHp}</b> · ${tr('ui.event.stat.atk')} <b>${p.atk}</b> · ${tr('ui.event.stat.def')} <b>${p.def}</b></div>
+    ${row('atk', 'sword', 'ui.sacrifice.tip.atk')}
+    ${row('def', 'shield', 'ui.sacrifice.tip.def')}
+    ${row('hp', 'heart', 'ui.sacrifice.tip.hp')}
+    <div class="sheet-actions"><button class="btn btn-ghost" data-sheet="skip">${tr('ui.sacrifice.leave')}</button></div>`);
   audio.play('altar');
 }
 
@@ -1436,6 +1524,8 @@ function openHelp() {
     deathAtkStep: G.TOTEM_DEATH_ATK_STEP, deathDefStep: G.TOTEM_DEATH_DEF_STEP,
     summonCharges: G.SUMMON_TOTEM_CHARGES, revivePct: Math.round(G.GRAVE_REVIVE_PCT * 100),
     doorBack: G.DOOR_BACK,
+    shieldCap: G.SHIELD_CAP, shieldGain: G.SHIELD_POTION_GAIN,
+    shieldLantern: G.RELIC_SHIELD_LANTERN, shieldCore: G.RELIC_SHIELD_CORE_BONUS,
   };
   openSheet('help', `
     <div class="sheet-head">
@@ -1461,6 +1551,7 @@ function openHelp() {
       <h3 class="help-h">${tr('ui.help.combat.h')}</h3>
       <p class="help-p">${tr('ui.help.combat.p', P)}</p>
       <p class="help-p">${tr('ui.help.combat.bomb', P)}</p>
+      <p class="help-p">${tr('ui.help.combat.shield', P)}</p>
     </div>
     <div class="help-sec">
       <h3 class="help-h">${tr('ui.help.level.h')}</h3>
@@ -1491,6 +1582,10 @@ function openHelp() {
     <div class="help-sec">
       <h3 class="help-h">${tr('ui.help.event.h')}</h3>
       <p class="help-p">${tr('ui.help.event.p')}</p>
+    </div>
+    <div class="help-sec">
+      <h3 class="help-h">${tr('ui.help.hidden.h')}</h3>
+      <p class="help-p">${tr('ui.help.hidden.p')}</p>
     </div>
     <div class="help-sec">
       <h3 class="help-h">${tr('ui.help.solve.h')}</h3>
@@ -1862,6 +1957,34 @@ function onActionClick(e) {
     case 'bomb': { const i = +b.dataset.i; forceClose(); hideCombatPop(); G.setMode(S, 'bomb'); apply(G.tapTile(S, i)); break; }
     case 'potion': { const i = +b.dataset.i; consume(G.usePotion(S)); render(); saveRun(); openCombat(i); break; }
     case 'altar': { const i = +b.dataset.i; closeSheet(); apply(G.altarChoose(S, i, b.dataset.choice)); break; }
+    case 'sacrifice': {
+      const i = +b.dataset.i;
+      const evs = G.sacrificeChoose(S, i, b.dataset.choice);
+      consume(evs); render(); saveRun();
+      if (S.status === 'playing' && S.tiles[i] && S.tiles[i].kind === 'sacrifice' && !S.tiles[i].used) openSacrifice(i);
+      else closeSheet();
+      break;
+    }
+    case 'robShop': {
+      const i = +b.dataset.i;
+      closeSheet();
+      apply(G.robShop(S, i));
+      break;
+    }
+    case 'wheelSpin': {
+      const i = +b.dataset.i;
+      const evs = G.spinWheel(S, i);
+      consume(evs); render(); saveRun();
+      const t = S.tiles[i];
+      const seg = 360 / G.WHEEL_OUTCOMES.length;
+      const rotor = document.getElementById('wheelRotor');
+      if (rotor && t) rotor.style.transform = `rotate(${360 * 5 - (t.wheelIndex * seg + seg / 2)}deg)`;
+      b.disabled = true;
+      const lab = b.querySelector('span'); if (lab) lab.textContent = tr('ui.wheel.spinning');
+      audio.play('altar');
+      setTimeout(() => { if (sheetKind === 'wheel') showWheelResult(i); }, 3200);
+      break;
+    }
     case 'descendGo': {
       const i = +b.dataset.i;
       descendAck = true;
