@@ -212,10 +212,10 @@ function tileView(t) {
     if (t.kind === 'shopRelic') { cls += ' tile-event tile-relicshop tile-pick'; n = t.n; inner = svg('relic') + iconNum(n); return { cls, inner, n, label }; }
     if (t.kind === 'shrine') { cls += ' tile-event tile-shrine tile-pick'; n = t.n; inner = svg('altar') + iconNum(n); return { cls, inner, n, label }; }
     if (t.kind === 'wheel') { cls += ' tile-event tile-wheel tile-pick'; n = t.n; inner = svg('wheel') + iconNum(n); return { cls, inner, n, label }; }
-    if (t.kind === 'sacrifice') { cls += ' tile-event tile-sacrifice tile-pick'; n = t.n; inner = svg('altar') + iconNum(n); return { cls, inner, n, label }; }
+    if (t.kind === 'sacrifice') { cls += ' tile-event tile-box tile-pick'; n = t.n; inner = svg('box') + iconNum(n); return { cls, inner, n, label }; }
   }
   if (t.kind === 'wheel' && t.used) { cls += ' tile-event tile-wheel tile-used'; inner = svg('wheel'); n = t.n; return { cls, inner, n, label }; }
-  if (t.kind === 'sacrifice' && t.used) { cls += ' tile-event tile-sacrifice tile-used'; inner = svg('altar'); n = t.n; return { cls, inner, n, label }; }
+  if (t.kind === 'sacrifice' && t.used) { cls += ' tile-event tile-box tile-used'; inner = svg('box'); n = t.n; return { cls, inner, n, label }; }
   // 占用失效后必须和空地一样给出邻雷数，否则这些格子会成为推断雷位的信息黑洞
   n = t.n;
   cls += t.kind === 'empty' ? (n ? '' : ' tile-empty') : ' tile-dead';
@@ -999,7 +999,7 @@ function openDrawers() {
   if (S.pendingAltar >= 0) { openAltar(S.pendingAltar); return true; }
   if (S.pendingDoor >= 0) { openDoor(S.pendingDoor); return true; }
   if (S.pendingWheel >= 0) { openWheel(S.pendingWheel); return true; }
-  if (S.pendingSacrifice >= 0) { openSacrifice(S.pendingSacrifice); return true; }
+  if (S.pendingSacrifice >= 0) { openBox(S.pendingSacrifice); return true; }
   if (S.pendingEvent >= 0) { openEvent(S.pendingEvent); return true; }
   if (S.themeChoices) { openTheme(); return true; }
   return false;
@@ -1373,7 +1373,7 @@ function openEvent(i) {
 }
 
 
-/* ─────────── 隐藏事件：命运转盘 / 牺牲祭坛 ─────────── */
+/* ─────────── 隐藏事件：命运转盘 / 流血的匣子 ─────────── */
 const WHEEL_COLORS = ['#ffab2e', '#7dff5a', '#3fe0ff', '#ff4fd8', '#ffd54a', '#c9a3ff', '#ff3b5c', '#8fd8ff', '#8d7ba3'];
 
 function openWheel(i) {
@@ -1411,31 +1411,50 @@ function showWheelResult(i) {
   audio.play(t.wheelOutcome === 'doll' ? 'hit' : 'altar');
 }
 
-function openSacrifice(i) {
+function openBox(i) {
   const t = S.tiles[i], p = S.player;
-  const cost = G.sacrificeCost(S);
-  const row = (id, icon, key) => {
-    const used = S.sacrifice[id];
-    const poor = p.hp <= cost;
-    const off = used || poor;
-    return `<button class="opt${off ? ' is-off' : ''}" data-sheet="sacrifice" data-i="${i}" data-choice="${id}" ${off ? 'disabled' : ''}>
-      <span class="opt-ic">${svg(icon)}</span>
-      <span class="opt-tx"><b>${tr('ui.sacrifice.opt.' + id, { cost })}</b><span>${tr(key)}</span></span>
-      <span class="opt-stock">${used ? tr('ui.sacrifice.used') : ''}</span>
-    </button>`;
-  };
-  openSheet('sacrifice', `
+  const stages = G.BOX_STAGES;
+  const stage = S.box ? S.box.stage : 0;
+  const st = stages[Math.min(stage, stages.length - 1)];
+  const left = stages.length - stage;
+  const canReach = stage < stages.length && p.hp > st.cost && !(S.box && S.box.done);
+  const canBreak = p.atk >= G.BOX_BREAK_ATK;
+  const got = (t.boxRelics || []).map((id) => { const r = G.relicById(id); return r ? G.relicName(r) : null; }).filter(Boolean);
+  const rewardKey = left === 1 ? 'ui.box.reward.bottom'
+    : st.rarity === 'epic' ? 'ui.box.reward.epic'
+      : st.rarity === 'rare' ? 'ui.box.reward.rare' : 'ui.box.reward.common';
+  const body = (S.box && S.box.done) || t.used
+    ? `<p class="box-desc">${tr('ui.box.empty')}</p>
+       ${got.length ? `<p class="box-got">${tr('ui.box.got', { name: got.join('、') })}</p>` : ''}`
+    : `<p class="box-desc">${tr('ui.box.desc')}</p>
+       <div class="statline">${tr('ui.event.stat.hp')} <b>${p.hp}/${p.maxHp}</b> · ${tr('ui.event.stat.atk')} <b>${p.atk}</b> · ${tr('ui.event.stat.def')} <b>${p.def}</b></div>
+       ${got.length ? `<p class="box-got">${tr('ui.box.got', { name: got.join('、') })}</p>` : ''}
+       <button class="opt ${canReach ? '' : 'is-off'}" data-sheet="box" data-i="${i}" data-action="reach" ${canReach ? '' : 'disabled'}>
+         <span class="opt-ic">${svg('hand')}</span>
+         <span class="opt-tx"><b>${tr('ui.box.reach', { cost: st.cost })}</b><span>${tr(rewardKey)}</span></span>
+         <span class="opt-stock">${stage}/${stages.length}</span>
+       </button>
+       ${stage > 0 ? `<button class="opt" data-sheet="box" data-i="${i}" data-action="stop">
+         <span class="opt-ic">${svg('close')}</span>
+         <span class="opt-tx"><b>${tr('ui.box.reach.stop')}</b></span>
+       </button>` : ''}
+       <button class="opt ${canBreak ? 'opt-danger' : ''}" data-sheet="box" data-i="${i}" data-action="attack">
+         <span class="opt-ic">${svg('sword')}</span>
+         <span class="opt-tx"><b>${tr('ui.box.attack')}</b><span>${tr(canBreak ? 'ui.box.attack.ready' : 'ui.box.attack.hint', { need: G.BOX_BREAK_ATK, atk: p.atk })}</span></span>
+       </button>
+       <button class="opt" data-sheet="skip">
+         <span class="opt-ic">${svg('eye')}</span>
+         <span class="opt-tx"><b>${tr('ui.box.ignore')}</b></span>
+       </button>`;
+  openSheet('box', `
     <div class="sheet-head">
-      <div><h2 class="sheet-title">${tr('ui.sacrifice.title')}</h2><p class="sheet-sub">${tr('ui.sacrifice.sub')}</p></div>
+      <div><h2 class="sheet-title">${tr('ui.box.title')}</h2><p class="sheet-sub">${tr('ui.box.sub')}</p></div>
       <button class="icon-btn sheet-close" data-sheet="skip" aria-label="${tr('ui.btn.close')}">${svg('close')}</button>
     </div>
-    <div class="statline">${tr('ui.event.stat.hp')} <b>${p.hp}/${p.maxHp}</b> · ${tr('ui.event.stat.atk')} <b>${p.atk}</b> · ${tr('ui.event.stat.def')} <b>${p.def}</b></div>
-    ${row('atk', 'sword', 'ui.sacrifice.tip.atk')}
-    ${row('def', 'shield', 'ui.sacrifice.tip.def')}
-    ${row('hp', 'heart', 'ui.sacrifice.tip.hp')}
-    <div class="sheet-actions"><button class="btn btn-ghost" data-sheet="skip">${tr('ui.sacrifice.leave')}</button></div>`);
+    ${body}`);
   audio.play('altar');
 }
+
 
 function openLore() {
   const total = G.LOG_PAGES.length;
@@ -1957,11 +1976,14 @@ function onActionClick(e) {
     case 'bomb': { const i = +b.dataset.i; forceClose(); hideCombatPop(); G.setMode(S, 'bomb'); apply(G.tapTile(S, i)); break; }
     case 'potion': { const i = +b.dataset.i; consume(G.usePotion(S)); render(); saveRun(); openCombat(i); break; }
     case 'altar': { const i = +b.dataset.i; closeSheet(); apply(G.altarChoose(S, i, b.dataset.choice)); break; }
-    case 'sacrifice': {
+    case 'box': {
       const i = +b.dataset.i;
-      const evs = G.sacrificeChoose(S, i, b.dataset.choice);
+      const action = b.dataset.action;
+      if (action === 'stop') { closeSheet(); break; }
+      const evs = G.boxChoose(S, i, action);
       consume(evs); render(); saveRun();
-      if (S.status === 'playing' && S.tiles[i] && S.tiles[i].kind === 'sacrifice' && !S.tiles[i].used) openSacrifice(i);
+      if (S.pendingCombat === i) { closeSheet(); openCombat(i); break; }
+      if (S.status === 'playing' && S.tiles[i] && S.tiles[i].kind === 'sacrifice' && !S.tiles[i].used) openBox(i);
       else closeSheet();
       break;
     }

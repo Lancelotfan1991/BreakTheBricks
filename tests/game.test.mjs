@@ -1342,7 +1342,7 @@ test('护盾药剂：购买立刻加盾，盾芯额外 +2，城垛在盾大于 0
 });
 
 
-test('隐藏事件位置：转盘与牺牲祭坛同局不同层，且都不在 Boss 层', () => {
+test('隐藏事件位置：转盘与流血匣子同局不同层，且都不在 Boss 层', () => {
   for (let seed = 1; seed <= 40; seed++) {
     const w = G.wheelFloorFor(seed), s = G.sacrificeFloorFor(seed);
     assert.ok(w >= 6 && w <= 24 && !G.isBossFloor(w));
@@ -1383,23 +1383,36 @@ test('转盘：结果落在权重表内，厄运人偶会降面板并标记本�
   assert.ok(doll.player.maxHp >= 1);
 });
 
-test('牺牲祭坛：三项各一次，扣当前上限 30%，生命不够时拒绝', () => {
+test('流血的匣子：分段伸手扣血递增，可随时收手，攻击不足砸不开', () => {
   const s = fresh('normal', 140);
   const t = s.tiles[0];
   t.kind = 'sacrifice'; t.revealed = true; t.used = false;
-  s.player.hp = s.player.maxHp;
-  const cost = G.sacrificeCost(s);
-  const atk0 = s.player.atk;
-  G.sacrificeChoose(s, 0, 'atk');
-  assert.equal(s.player.atk, atk0 + 1);
-  assert.equal(s.player.hp, s.player.maxHp - cost);
-  assert.equal(G.sacrificeChoose(s, 0, 'atk').length, 0, '同一项只能献祭一次');
-  G.sacrificeChoose(s, 0, 'def');
-  G.sacrificeChoose(s, 0, 'hp');
-  assert.equal(t.used, true, '三项用完祭坛熄灭');
-  s.player.hp = 1;
-  const t2 = s.tiles[1]; t2.kind = 'sacrifice'; t2.revealed = true;
-  assert.equal(G.sacrificeChoose(s, 1, 'atk').length, 0, '生命不够时拒绝');
+  s.player.maxHp = 60; s.player.hp = 60;
+  G.boxChoose(s, 0, 'reach');
+  assert.equal(s.player.hp, 55, '第一段扣 5');
+  assert.equal(s.box.stage, 1);
+  assert.equal(G.relicById(s.relics.at(-1)).rarity, 'common');
+  G.boxChoose(s, 0, 'reach');
+  assert.equal(s.player.hp, 45, '第二段扣 10');
+  assert.equal(s.box.stage, 2);
+  assert.equal(G.relicById(s.relics.at(-1)).rarity, 'rare');
+  G.boxChoose(s, 0, 'stop');
+  assert.equal(s.pendingSacrifice, -1, '适可而止只关面板');
+  assert.equal(t.used, false, '收手后匣子还在');
+  s.player.atk = G.BOX_BREAK_ATK - 1;
+  G.boxChoose(s, 0, 'attack');
+  assert.equal(t.kind, 'sacrifice', '攻击不够时匣子毫发无损');
+  s.player.atk = G.BOX_BREAK_ATK;
+  G.boxChoose(s, 0, 'attack');
+  assert.equal(t.kind, 'monster');
+  assert.equal(t.boxBroken, true);
+  assert.equal(s.forcedCombat, 0, '砸开必战');
+  const s2 = fresh('normal', 142);
+  const t2 = s2.tiles[0]; t2.kind = 'sacrifice'; t2.revealed = true;
+  s2.player.hp = 5;
+  const evs2 = G.boxChoose(s2, 0, 'reach');
+  assert.ok(!evs2.some((e) => e.type === 'boxReach'), '血不够时拒绝伸手');
+  assert.equal(s2.player.hp, 5);
 });
 
 test('抢劫：连点 10 次买不起的遗物开启，战胜店主拿走剩余货，本局封店', () => {

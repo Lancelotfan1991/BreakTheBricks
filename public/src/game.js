@@ -108,7 +108,14 @@ export const WHEEL_OUTCOMES = [
   { id: 'relicTwo', weight: 8, n: 2, rarity: 'common' },
   { id: 'shield', weight: 12, n: 3 },
 ];
-export const SACRIFICE_PCT = 0.3;      // 牺牲祭坛：每次献祭当前生命上限的 30%
+// 流血的匣子：每段伸手都要付固定生命，奖励逐段升级；可以随时收手。
+export const BOX_STAGES = [
+  { cost: 5, rarity: 'common' },
+  { cost: 10, rarity: 'rare' },
+  { cost: 15, rarity: 'epic' },
+  { cost: 20, rarity: 'epic', gold: 25 },
+];
+export const BOX_BREAK_ATK = 30;       // 攻击力达到这个值才能砸开匣子
 export const EVENT_STOCK = {
   shopSupply: { potion: 2, scroll: 2, bomb: 2, shield: 2 },
   shopRelic: { relic: 3 },
@@ -640,7 +647,6 @@ export function sacrificeFloorFor(seed) {
   while (isBossFloor(f)) f = f < 26 ? f + 1 : 4;
   return f;
 }
-export const sacrificeCost = (s) => Math.max(1, Math.ceil(s.player.maxHp * SACRIFICE_PCT));
 
 function applyDoll(s) {
   const p = s.player;
@@ -652,12 +658,13 @@ function applyDoll(s) {
   syncRelicMods(s);
 }
 
-function grantWheelRelic(s, t, rarity, out) {
+function grantRandomRelic(s, rarity, out, list) {
   const pool = relicPool(s).filter((r) => r.rarity === rarity);
-  if (!pool.length) { addGold(s, 10, out); return; }
+  if (!pool.length) { addGold(s, 10, out); return null; }
   const r = pool[Math.floor(rand(s) * pool.length)];
-  t.wheelRelics.push(r.id);
+  if (list) list.push(r.id);
   grantRelic(s, r.id, out);
+  return r.id;
 }
 
 export function wheelOutcomeAt(index) {
@@ -685,32 +692,70 @@ export function spinWheel(s, i) {
   else if (o.id === 'scrolls') s.player.scrolls += o.n;
   else if (o.id === 'shield') gainShield(s, o.n, out);
   else if (o.id === 'doll') applyDoll(s);
-  else if (o.id === 'relicTwo') { grantWheelRelic(s, t, o.rarity, out); grantWheelRelic(s, t, o.rarity, out); }
-  else if (o.rarity) grantWheelRelic(s, t, o.rarity, out);
+  else if (o.id === 'relicTwo') { grantRandomRelic(s, o.rarity, out, t.wheelRelics); grantRandomRelic(s, o.rarity, out, t.wheelRelics); }
+  else if (o.rarity) grantRandomRelic(s, o.rarity, out, t.wheelRelics);
   if (o.id !== 'relicCommon' && o.id !== 'relicEpic' && o.id !== 'relicTwo') say(s, 'log.wheel.' + o.id, o, o.id === 'doll' ? 'bad' : 'good');
   ev(out, 'wheelResult', { i, index: idx, id: o.id, relics: t.wheelRelics.slice() });
   return out;
 }
 
-export function sacrificeChoose(s, i, choice) {
+export function boxChoose(s, i, action) {
   const out = [];
   if (s.status !== 'playing') return out;
   const t = s.tiles[i];
-  if (!t || t.kind !== 'sacrifice' || t.used) return out;
-  if (!['atk', 'def', 'hp'].includes(choice) || s.sacrifice[choice]) return out;
+  if (!t || t.kind !== 'sacrifice' || t.used || !s.box) return out;
   const p = s.player;
-  const cost = sacrificeCost(s);
-  if (p.hp <= cost) { say(s, 'log.sacrifice.no', 'warn'); ev(out, 'deny'); return out; }
-  hurt(s, cost, out, 'sacrifice');
+  const stage = s.box.stage || 0;
+  if (action === 'stop') { s.pendingSacrifice = -1; ev(out, 'boxStop', { i }); return out; }
+
+  if (action === 'attack') {
+    if (p.atk < BOX_BREAK_ATK) {
+      say(s, 'log.box.attack.weak', { need: BOX_BREAK_ATK, atk: p.atk }, 'warn');
+      ev(out, 'boxAttackWeak', { i });
+      return out;
+    }
+    // 砸开：匣子不再是祭坛，而是一场无法回避的精英战；匣中之物在战后结算
+    t.kind = 'monster';
+    t.revealed = true;
+    t.used = true;
+    t.boxBroken = true;
+    t.boxRelics = [];
+    const epic = relicPool(s).filter((r) => r.rarity === 'epic');
+    t.robLoot = epic.length ? [epic[Math.floor(rand(s) * epic.length)].id] : [];
+    t.lootGold = 25;
+    const m = makeMob(s, s.floor, DIFFICULTIES[s.difficulty], 'elite');
+    m.id = 'boxGuardian';
+    m.hp = m.maxHp = Math.max(1, Math.round(m.maxHp * 1.35));
+    m.elite = true;
+    t.mob = m;
+    s.box.done = true;
+    s.sacrificeUsed = true;
+    s.pendingSacrifice = -1;
+    s.pendingCombat = i;
+    s.forcedCombat = i;
+    say(s, 'log.box.attack.break', 'bad');
+    ev(out, 'boxBreak', { i });
+    return out;
+  }
+
+  if (action !== 'reach') return out;
+  if (stage >= BOX_STAGES.length) return out;
+  const st = BOX_STAGES[stage];
+  if (p.hp <= st.cost) { say(s, 'log.box.no', { cost: st.cost }, 'warn'); ev(out, 'deny'); return out; }
+  hurt(s, st.cost, out, 'sacrifice');
   if (s.status !== 'playing') return out;
-  if (choice === 'atk') addAtk(s, 1);
-  else if (choice === 'def') p.def += 1;
-  else { p.maxHp += 2; p.hp = Math.min(p.maxHp, p.hp + 2); }
-  s.sacrifice[choice] = true;
-  s.pendingSacrifice = -1;
-  if (s.sacrifice.atk && s.sacrifice.def && s.sacrifice.hp) t.used = true;
-  say(s, 'log.sacrifice.' + choice, { cost, n: choice === 'hp' ? 2 : 1 }, 'magic');
-  ev(out, 'sacrifice', { i, choice, cost });
+  t.boxRelics = t.boxRelics || [];
+  const rid = grantRandomRelic(s, st.rarity, out, t.boxRelics);
+  if (st.gold) addGold(s, st.gold, out);
+  s.box.stage = stage + 1;
+  if (s.box.stage >= BOX_STAGES.length) {
+    s.box.done = true;
+    t.used = true;
+    s.sacrificeUsed = true;
+  }
+  say(s, 'log.box.reach', { cost: st.cost, stage: s.box.stage }, 'magic');
+  if (rid) say(s, 'log.box.got', { name: ref('relic.' + rid + '.name') }, 'good');
+  ev(out, 'boxReach', { i, stage: s.box.stage, cost: st.cost, relic: rid });
   return out;
 }
 
@@ -850,7 +895,7 @@ export function createRun(difficulty = 'normal', seed = Date.now()) {
     sacrificeUsed: false,
     shopRobbed: false,
     doll: false,
-    sacrifice: { atk: false, def: false, hp: false },
+    box: { stage: 0, done: false },
     eventSchedule: [],
     stats: { kills: 0, revealed: 0, goldEarned: 0, damage: 0, turns: 0, chests: 0, chestRelics: 0, brawler: { hp: 0, atk: 0, def: 0, heal: 0 } },
     log: [],
@@ -2150,6 +2195,7 @@ function killMob(s, t, out, opts = {}) {
     for (const rid of t.robLoot) if (!hasRelic(s, rid)) grantRelic(s, rid, out);
     t.robLoot = null;
   }
+  if (t.lootGold) { addGold(s, t.lootGold, out); t.lootGold = 0; }
   return xp;
 }
 
@@ -2832,8 +2878,9 @@ export function deserialize(text) {
     s.sacrificeUsed = !!s.sacrificeUsed;
     s.shopRobbed = !!s.shopRobbed;
     s.doll = !!s.doll;
-    const sac = s.sacrifice && typeof s.sacrifice === 'object' ? s.sacrifice : {};
-    s.sacrifice = { atk: !!sac.atk, def: !!sac.def, hp: !!sac.hp };
+    const box = s.box && typeof s.box === 'object' ? s.box : {};
+    s.box = { stage: Math.min(BOX_STAGES.length, Math.max(0, Math.floor(box.stage || 0))), done: !!box.done };
+    delete s.sacrifice;
     s.pendingEvent = Number.isFinite(s.pendingEvent) ? s.pendingEvent : -1;
     s.eventSchedule = Array.isArray(s.eventSchedule)
       ? s.eventSchedule.filter((e) => e && Number.isFinite(e.floor) && EVENT_KINDS.includes(e.kind))

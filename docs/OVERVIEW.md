@@ -112,7 +112,7 @@
 | --- | --- | --- |
 | 命运转盘 | 每局一层藏一只转盘（`wheelFloorFor`，6–24 非 Boss 层），翻开后转动。9 个扇区：金币 25 / 炸弹 3 / 药水 3 / 卷轴 2 / 普通遗物 / 史诗遗物 / 厄运人偶 / 双普通遗物 / 护盾 3 | `WHEEL_OUTCOMES`、`spinWheel`；UI `openWheel` |
 | 厄运人偶 | 攻击 −1、防御 −1、生命上限 −2；之后每层怪物 +1 | `s.doll`；`planFloor` |
-| 牺牲祭坛 | 每局一处（4–26 非 Boss 层），三项各一次：献祭当前上限 30% 的生命，换 +1 攻 / +1 防 / +2 上限；生命不够时拒绝 | `SACRIFICE_PCT`、`sacrificeChoose` |
+| 流血的匣子 | 每局一处（4–26 非 Boss 层）。分段伸手：5 / 10 / 15 / 20 生命依次换普通 / 稀有 / 史诗 / 史诗+25 金，随时可收手；攻击 ≥30 可砸开，转为无法回避的精英战 | `BOX_STAGES`、`BOX_BREAK_ATK`、`boxChoose` |
 | 抢劫 | 遗物商店里连续点 10 次买不起的货 → 店主掀柜台：无法回避的精英战；胜利后拿走剩余全部遗物，且本局不再生成遗物商店 | `buyRelicOffer` 的 `t.deny`、`robShop`、`s.shopRobbed` |
 | 临时护盾 | 先于生命承受战斗伤害（陷阱/火/图腾不吸盾），每进入新层清空，上限 6。护盾药剂 +3（盾芯 +2）、守夜灯每层 +2；城垛在盾 > 0 时攻击 +1 | `SHIELD_CAP`、`gainShield`、`wardLantern` / `shieldCore` / `bastion` |
 

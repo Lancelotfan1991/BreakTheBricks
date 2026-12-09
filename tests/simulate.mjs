@@ -4,7 +4,7 @@ import {
   createRun, tapTile, attack, usePotion, eventBuy, altarChoose, tryDescend, closePending, useDoor,
   forecast, neighbors, canDescend, SIZE, MAX_FLOOR, shopPrice, setMode, chooseRelic, chooseLevel,
   levelChoiceStat, levelChoiceAmount, chooseTalent, atkOf, wallOpen, chooseTheme,
-  spinWheel, sacrificeChoose, sacrificeCost,
+  spinWheel, boxChoose, BOX_STAGES,
   toggleFlag, flagCap, flagBonusLeft, ALTAR_FLAG_BONUS, RELIC_SURVEY_CAP, EVENT_ITEMS,
   relicById, relicPrice,
 } from '../public/src/game.js';
@@ -220,11 +220,9 @@ export function playRun(difficulty, seed, verbose = false, prefer = null, build 
     if (s.themeChoices) { run(chooseTheme, pickTheme(s)); continue; }
     if (s.pendingWheel >= 0) { run(spinWheel, s.pendingWheel); continue; }
     if (s.pendingSacrifice >= 0) {
-      const p = s.player;
-      const cost = sacrificeCost(s);
-      const choice = p.hp > cost ? ['atk', 'def', 'hp'].find((k) => !s.sacrifice[k]) : null;
-      if (choice) run(sacrificeChoose, s.pendingSacrifice, choice);
-      else { run(closePending); }
+      const st = BOX_STAGES[s.box.stage];
+      if (st && s.player.hp > st.cost) run(boxChoose, s.pendingSacrifice, 'reach');
+      else run(boxChoose, s.pendingSacrifice, 'stop');
       continue;
     }
     if (s.pendingAltar >= 0) {
