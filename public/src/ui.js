@@ -15,6 +15,7 @@ const el = {
   hpFill: $('#hpFill'), hpText: $('#hpText'), hpBar: document.querySelector('.hud-hp'), hpCells: $('#hpCells'),
   shieldChip: $('#shieldChip'), shieldVal: $('#shieldVal'),
   dollChip: $('#dollChip'),
+  sanityChip: $('#sanityChip'), sanityVal: $('#sanityVal'), sanityState: $('#sanityState'), statusRow: $('#statusRow'),
   atk: $('#atkVal'), def: $('#defVal'), gold: $('#goldVal'), lv: $('#lvNum'), ring: $('#xpRing'),
   threat: $('#threatVal'), threatChip: $('#threatChip'), keyChip: $('#keyChip'), themeChip: $('#themeChip'),
   potion: $('#potionCount'), bomb: $('#bombCount'), scroll: $('#scrollCount'), flag: $('#flagCount'),
@@ -344,7 +345,8 @@ function renderHud() {
   el.hpBar.classList.toggle('low', pct <= 0.3);
   // 角斗士的翻倍要直接写进攻击读数，否则玩家得自己心算，预演也会对不上
   const atkNow = G.atkOf(S);
-  el.atk.textContent = atkNow; el.def.textContent = p.def; el.gold.textContent = p.gold;
+  const defNow = G.defOf(S);
+  el.atk.textContent = atkNow; el.def.textContent = defNow; el.gold.textContent = p.gold;
   const atkChip = el.atk.parentElement;
   atkChip.classList.toggle('doubled', atkNow !== p.atk);
   atkChip.title = atkNow !== p.atk ? tr('ui.hud.atk.double', { atk: atkNow, base: p.atk }) : '';
@@ -352,6 +354,22 @@ function renderHud() {
   // 祭坛借走的防御要让人看见「是借的」，否则玩家会以为永久亏了
   el.dollChip.hidden = !S.doll;
   if (S.doll) el.dollChip.setAttribute('aria-label', tr('ui.chip.doll.aria'));
+  const sane = Number.isFinite(p.sanity) ? p.sanity : G.SANITY_START;
+  const sState = G.sanityState(S);
+  el.sanityVal.textContent = sane;
+  el.sanityState.textContent = sState ? tr('ui.hud.sanity.' + sState) : '';
+  el.sanityChip.classList.toggle('is-valor', sState === 'valor');
+  el.sanityChip.classList.toggle('is-panic', sState === 'panic');
+  el.sanityChip.classList.toggle('is-despair', sState === 'despair');
+  el.sanityChip.setAttribute('aria-label', tr('ui.hud.sanity.aria', { n: sane }));
+  const tags = [];
+  if (p.burn) tags.push(tr('ui.status.burn', { n: p.burn.turns }));
+  if (p.poison) tags.push(tr('ui.status.poison', { n: p.poison.turns }));
+  if (p.defBreak) tags.push(tr('ui.status.defBreak', { n: p.defBreak.turns }));
+  if (p.focus > 0) tags.push(tr('ui.status.focus', { n: p.focus }));
+  if (p.antidotes > 0) tags.push(tr('ui.status.antidote', { n: p.antidotes }));
+  el.statusRow.hidden = !tags.length;
+  el.statusRow.innerHTML = tags.map((t) => `<span>${t}</span>`).join('');
   el.shieldChip.hidden = !(p.shield > 0);
   el.shieldVal.textContent = p.shield || 0;
   if (p.shield > 0) el.shieldChip.setAttribute('aria-label', tr('ui.hud.shield.aria', { n: p.shield }));
@@ -359,8 +377,8 @@ function renderHud() {
   defChip.classList.toggle('debt', S.defDebt > 0);
   defChip.title = S.defDebt > 0 ? tr('ui.hud.def.debt', { n: S.defDebt }) : '';
   defChip.setAttribute('aria-label', S.defDebt > 0
-    ? tr('ui.hud.def.aria.debt', { def: p.def, n: S.defDebt })
-    : tr('ui.hud.def', { def: p.def }));
+    ? tr('ui.hud.def.aria.debt', { def: defNow, n: S.defDebt })
+    : tr('ui.hud.def', { def: defNow }));
   el.lv.textContent = p.lv;
   el.ring.style.strokeDashoffset = String(119.4 * (1 - p.xp / p.xpNext));
   // 剩余威胁＝还没清除的怪物与陷阱总数，是扫雷式演绎的关键读数
@@ -1163,6 +1181,14 @@ function openCombat(i) {
         : t.summoned ? tr('ui.combat.trait.summoned') : '';
   const auraNote = m.aura ? tr('ui.combat.aura', { atk: m.aura.atk, def: m.aura.def }) : '';
   const statChip = (icon, label, val) => `<span class="cpop-stat">${svg(icon)}<i>${label}</i><b>${val}</b></span>`;
+  const saneNow = Number.isFinite(p.sanity) ? p.sanity : G.SANITY_START;
+  const saneTag = tr('ui.hud.sanity', { n: saneNow }) + (G.sanityState(S) ? '（' + tr('ui.hud.sanity.' + G.sanityState(S)) + '）' : '');
+  const stTags = [saneTag];
+  if (p.burn) stTags.push(tr('ui.status.burn', { n: p.burn.turns }));
+  if (p.poison) stTags.push(tr('ui.status.poison', { n: p.poison.turns }));
+  if (p.defBreak) stTags.push(tr('ui.status.defBreak', { n: p.defBreak.turns }));
+  if (p.focus > 0) stTags.push(tr('ui.status.focus', { n: p.focus }));
+  if (p.antidotes > 0) stTags.push(tr('ui.status.antidote', { n: p.antidotes }));
   el.combatPop.innerHTML = `
     <div class="cpop-head">
       <b class="cpop-name">${G.mobName(m)}</b>
@@ -1187,6 +1213,7 @@ function openCombat(i) {
       ${statChip('sparkle', tr('ui.combat.stat.xp'), m.xp)}
       ${statChip('coin', tr('ui.combat.stat.gold'), m.gold)}
     </div>
+    ${stTags.length ? `<div class="cpop-status">${stTags.join(' · ')}</div>` : ''}
     ${f.absorb > 0 ? `<p class="cpop-warn shield">${tr('ui.combat.shield.absorb', { n: f.absorb })}</p>` : ''}
     ${f.lethal && !forced ? `<p class="cpop-warn">${tr('ui.combat.once.lethal', { take: f.take, hp: p.hp })}</p>` : ''}
     ${auraNote ? `<p class="cpop-warn">${auraNote}</p>` : ''}
@@ -1571,6 +1598,7 @@ function openHelp() {
       <p class="help-p">${tr('ui.help.combat.p', P)}</p>
       <p class="help-p">${tr('ui.help.combat.bomb', P)}</p>
       <p class="help-p">${tr('ui.help.combat.shield', P)}</p>
+      <p class="help-p"><b>${tr('ui.help.mind.h')}</b> ${tr('ui.help.mind.p')}</p>
     </div>
     <div class="help-sec">
       <h3 class="help-h">${tr('ui.help.level.h')}</h3>

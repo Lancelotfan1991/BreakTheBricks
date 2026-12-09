@@ -98,6 +98,7 @@ function shopPass(s, build) {
   };
   let guard = 0;
   while (guard++ < 12) {
+    if (p.poison && tryBuy('antidote')) continue;
     if (p.hp < p.maxHp * 0.5 && p.potions === 0 && tryBuy('potion')) continue;
     if (build === 'reason' && flagBonusLeft(s) > 0 && p.gold >= shopPrice(s, 'pouch') + 20 && tryBuy('pouch')) continue;
     if (build === 'body' && p.gold >= shopPrice(s, 'elixir') + 20 && tryBuy('elixir')) continue;

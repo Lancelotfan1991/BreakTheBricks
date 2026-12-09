@@ -199,6 +199,17 @@ body.boss-floor .vignette{background:radial-gradient(115% 85% at 50% 42%,transpa
 .chip-shield{color:#a9e6ff;border-color:rgba(127,214,255,.3);background:rgba(70,150,190,.12)}
 .chip-curse{color:#ffb0b0;border-color:rgba(255,90,110,.35);background:rgba(150,30,50,.16)}
 .chip-curse .ic{color:#ff6b83}
+.chip-sanity{color:#d9c4ff}.chip-sanity .ic{color:#c9a3ff}
+.chip-sanity em{font-style:normal;font-size:10px;color:var(--ink-3);margin-left:2px}
+.chip-sanity.is-valor{border-color:rgba(255,213,74,.45);background:rgba(255,213,74,.12)}
+.chip-sanity.is-valor em{color:#ffd54a}
+.chip-sanity.is-panic{border-color:rgba(255,171,46,.45);background:rgba(255,171,46,.12)}
+.chip-sanity.is-panic em{color:#ffab2e}
+.chip-sanity.is-despair{border-color:rgba(255,59,92,.5);background:rgba(255,59,92,.12)}
+.chip-sanity.is-despair em{color:#ff6b83}
+.status-row{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px;font-size:10px;color:var(--ink-2)}
+.status-row span{padding:1px 6px;border-radius:6px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.07)}
+.cpop-status{margin-top:6px;font-size:10px;color:#c9b8e6;letter-spacing:.02em}
 .chip-shield .ic{color:#7fd6ff}
 /* 祭坛借走的防御：琥珀色描边读作「这是暂时的」，下行归还后自动褪掉 */
 .chip-def.debt{border-color:rgba(255,171,46,.55);background:rgba(255,171,46,.13)}

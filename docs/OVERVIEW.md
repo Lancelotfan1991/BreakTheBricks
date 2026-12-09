@@ -33,7 +33,7 @@
 | 形态 | 纯静态 PWA（`public/manifest.webmanifest`、`public/sw.js`）+ Capacitor 安卓壳（`capacitor.config.json`，`appId: com.lancelotfan.breakthebrick`） |
 | 部署 | Cloudflare Pages：`wrangler.toml`（`pages_build_output_dir = "public"`），`npm run deploy` = `wrangler pages deploy public --project-name=break-the-brick` |
 | 代码量 | `game.js` ≈ 2326 行（纯逻辑）、`ui.js` ≈ 1738 行（DOM）、`zh-CN.js` ≈ 892 行文案、`styles.css` ≈ 853 行、`index.html` ≈ 180 行 |
-| 内容量 | 30 层 · 3 区域 · 3 主题 · 40 种怪（28 杂兵 + 4 守卫 + 4 小 BOSS + 4 首领）· 61 件遗物 · 4 个天赋 · 8 种商店条目 · 3 类事件格 · 2 个隐藏事件 · 5 类地城机关 |
+| 内容量 | 30 层 · 3 区域 · 3 主题 · 40 种怪（28 杂兵 + 4 守卫 + 4 小 BOSS + 4 首领）· 65 件遗物 · 4 个天赋 · 9 种商店条目 · 3 类事件格 · 2 个隐藏事件 · 5 类地城机关 |
 | 测试 | 200 条 `node:test` 用例（`game.test.mjs` 175、`machines.test.mjs` 18、`i18n.test.mjs` 7），当前全绿 |
 | 存档 | `localStorage`：`bbr.run`（当前局）、`bbr.meta`（跨局战绩/勋章）、`bbr.seen`（首局引导看过没）、`bbr.diff`（上次难度）、`bbr.audio`（音效开关，`audio.js:2`） |
 | 依赖 | 运行时零依赖；只有 Capacitor 相关（`@capacitor/core`、`@capacitor/android`、`@capacitor/haptics` + CLI `@capacitor/cli`） |
@@ -115,8 +115,11 @@
 | 流血的匣子 | 每局一处（4–26 非 Boss 层）。分段伸手：5 / 10 / 15 / 20 生命依次换普通 / 稀有 / 史诗 / 史诗+25 金，收手后匣子消失、不能返回；攻击 ≥30 可砸开，转为无法回避的精英战 | `BOX_STAGES`、`BOX_BREAK_ATK`、`boxChoose` |
 | 抢劫 | 遗物商店里连续点 10 次买不起的货 → 店主掀柜台：无法回避的精英战；胜利后拿走剩余全部遗物，且本局不再生成遗物商店 | `buyRelicOffer` 的 `t.deny`、`robShop`、`s.shopRobbed` |
 | 临时护盾 | 先于生命承受战斗伤害（陷阱/火/图腾不吸盾），每进入新层清空，上限 6。护盾药剂 +3（盾芯 +2）、守夜灯每层 +2；城垛在盾 > 0 时攻击 +1 | `SHIELD_CAP`、`gainShield`、`wardLantern` / `shieldCore` / `bastion` |
+| 理智 | 0–100，开局 80。潜入新层 −1、偷袭 −2、战斗挨打 −1，每层最多扣 3；完美识破 +5。>80 英勇（攻 +1），<60 恐慌（攻 −1），<20 绝望（攻击再降） | `SANITY_*`、`loseSanity` / `gainSanity` |
+| 状态 | 燃烧：每回合灼伤并衰减，可被护盾吸收；中毒：每回合 1 点、无视护盾、可被解毒药剂清除；破防：防御下降；专注：完美识破后攻击 +1 数回合 | `applyBurn` / `applyPoison` / `applyDefBreak` / `tickStatuses` |
+| 解毒药剂 | 商店/补给事件出售；中毒时立即清除，否则收进背包，下次中毒自动使用 | `SHOP.antidote`、`applyPoison` |
 
-存档：以上字段都有默认值，旧档可继续（`deserialize` 里补齐 `pendingWheel` / `pendingSacrifice` / `shield` / `doll` / `sacrifice` / `shopRobbed`）。
+存档：以上字段都有默认值，旧档可继续（`deserialize` 里补齐 `pendingWheel` / `pendingSacrifice` / `shield` / `doll` / `box` / `sanity` / `burn` / `poison` / `defBreak` / `focus` / `antidotes` / `shopRobbed`）。
 
 ---
 
@@ -266,7 +269,7 @@ gold = round((2 + 1×f) × loot)
 
 | 项 | 值 | 位置 |
 | --- | --- | --- |
-| 池子 | 61 件：普通 26 / 稀有 21 / 史诗 14；分类 explore 13 / combat 19 / supply 23 / pact 6 | `RELICS`，`game.js:339` |
+| 池子 | 65 件：普通 29 / 稀有 22 / 史诗 14；分类 explore 13 / combat 19 / supply 27 / pact 6 | `RELICS`，`game.js:339` |
 | 稀有度权重 | 普通 60 / 稀有 30 / 史诗 10，随深度漂移到 30/45/30 | `RELIC_RARITY`，`game.js:195`；`relicRarityWeights`，`game.js:330` |
 | 三选一数量 | 3 | `RELIC_DRAW_COUNT`，`game.js:203` |
 | 掉落节奏 | 小 BOSS（5/15/25）与关底首领（10/20）倒下后留遗物宝箱；钥匙守卫只掉钥匙 | `killMob`；`defeatBoss` |
@@ -369,7 +372,7 @@ gold = round((2 + 1×f) × loot)
 
 **坑**：
 - 图标必须已存在于 `index.html` 的 symbol 里，否则 `<use href="#i-xxx">` 静默空白。
-- `game.test.mjs:974` 断言「61 件、id 唯一」，**加/删遗物必须改这个数字**。
+- `game.test.mjs:974` 断言「65 件、id 唯一」，**加/删遗物必须改这个数字**。
 - 只有 3 处能改「已拥有判断」：`hasRelic` / `relicPool` / `deserialize` 的派生重建，别各写一套。
 - 「拿到手也加不满」的旗子类遗物要用 `flagRelicNeed` 挡在池外，否则等于白扣一次三选一。
 
@@ -677,7 +680,7 @@ npm run dev            # node tools/serve.mjs → http://localhost:5173（PORT �
 
 **改之后（按顺序）**
 
-1. `npm test` —— 200 条必须全绿。重点看：遗物数量断言（`61`）、同层固定价/跨层上浮、卷轴空放、脏存档清洗、源码禁中文、引用 key 必须存在。
+1. `npm test` —— 200 条必须全绿。重点看：遗物数量断言（`65`）、同层固定价/跨层上浮、卷轴空放、脏存档清洗、源码禁中文、引用 key 必须存在。
 2. `npm run sim` —— 三档胜率与平均层数不出现断崖，`卡死` 必须为 0。
 3. `npm run dev` + 手机尺寸实机点一遍：首点安全 → 翻格 → 插旗 → 打怪 → 下楼 → 选主题 → Boss → 通关。
 4. 若动了存档字段：手动「开局 → 刷新页面 → 继续探索」，确认 `bbr.run` 能往返；再手动构造旧版本存档确认被拒。

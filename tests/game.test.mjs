@@ -1167,12 +1167,12 @@ function grant(s, id) {
 const hiddenThreats = (s) => s.tiles.filter((t) => !t.revealed && ['monster', 'elite', 'trap', 'boss'].includes(t.kind));
 function atFloor(s, f) { s.floor = f; G.buildFloor(s); G.tapTile(s, 30); G.closePending(s); return s; }
 
-test('遗物表完整：61 件、id 唯一、分类与稀有度合法', () => {
-  assert.equal(G.RELICS.length, 61);
-  assert.equal(new Set(G.RELICS.map((r) => r.id)).size, 61);
+test('遗物表完整：65 件、id 唯一、分类与稀有度合法', () => {
+  assert.equal(G.RELICS.length, 65);
+  assert.equal(new Set(G.RELICS.map((r) => r.id)).size, 65);
   const byRarity = {};
   for (const r of G.RELICS) byRarity[r.rarity] = (byRarity[r.rarity] || 0) + 1;
-  assert.deepEqual(byRarity, { common: 26, rare: 21, epic: 14 }, '稀有度应呈普通多、史诗少的金字塔');
+  assert.deepEqual(byRarity, { common: 29, rare: 22, epic: 14 }, '稀有度应呈普通多、史诗少的金字塔');
   for (const r of G.RELICS) {
     assert.ok(G.RELIC_CATS.includes(r.cat), `${r.id} 分类非法`);
     assert.ok(G.RELIC_RARITY[r.rarity], `${r.id} 稀有度非法`);
@@ -1306,6 +1306,61 @@ test('荆棘甲：反伤 1 点，与反震甲线性叠加；甲衬提供 1 点�
   grant(s2, 'spikedMail');
   assert.equal(s2.player.takeFlat, G.RELIC_PADDED_REDUCE);
   assert.equal(s2.player.thorns, 0);
+});
+
+test('理智：偷袭大量扣、受伤少量扣，低理智会降攻防', () => {
+  const s = arena(160);
+  assert.equal(s.player.sanity, G.SANITY_START);
+  const t = putMob(s, 22, { hp: 99, atk: 3, def: 0 });
+  s.player.def = 0;
+  G.tapTile(s, 22);
+  assert.equal(s.player.sanity, G.SANITY_START - 2, '偷袭扣 2 点理智');
+  s.player.sanity = 61; s.sanityFloorLoss = 0;
+  G.loseSanity(s, 2, []);
+  assert.equal(G.sanityState(s), 'panic');
+  const base = s.player.atk;
+  assert.equal(G.atkOf(s), Math.max(1, base - 1), '恐慌攻击 −1');
+  s.player.sanity = 19;
+  assert.equal(G.sanityState(s), 'despair');
+  assert.equal(G.atkOf(s), Math.max(1, base - 2), '绝望攻击再 −1');
+  assert.equal(G.defOf(s), s.player.def, '绝望只降攻击，防御由破防负责');
+});
+
+test('状态：燃烧可被护盾吸收，中毒无视护盾，解毒药剂清除', () => {
+  const s = fresh('normal', 161);
+  s.player.hp = s.player.maxHp = 20;
+  s.player.shield = 2;
+  s.player.burn = { turns: 2, dmg: 2 };
+  G.tickStatuses(s, []);
+  assert.equal(s.player.shield, 0, '燃烧第一口被护盾吃掉');
+  assert.equal(s.player.hp, 20);
+  G.tickStatuses(s, []);
+  assert.equal(s.player.hp, 19, '燃烧第二口落到生命');
+  s.player.poison = { turns: 10 };
+  s.player.shield = 5;
+  G.tickStatuses(s, []);
+  assert.equal(s.player.hp, 18, '中毒无视护盾');
+  s.player.gold = 100;
+  G.buy(s, 'antidote');
+  assert.equal(s.player.poison, null);
+  grant(s, 'wormwood');
+  G.applyPoison(s);
+  assert.equal(s.player.poison.turns, 7, '苦艾囊缩短中毒');
+});
+
+test('状态来源：偷袭的蜘蛛施毒、小 BOSS 还手破防；专注与英勇加攻', () => {
+  const s = arena(162);
+  s.player.maxHp = s.player.hp = 30;
+  const t = putMob(s, 22, { hp: 99, maxHp: 99, atk: 1, def: 0, icon: 'spider', mini: true });
+  s.player.def = 0;
+  G.tapTile(s, 22);
+  assert.ok(s.player.poison, '偷袭的蜘蛛会施毒');
+  assert.ok(s.player.defBreak, '小 BOSS 还手时破防');
+  assert.ok(G.defOf(s) < s.player.def || s.player.def === 0);
+  s.player.focus = G.FOCUS_TURNS;
+  assert.equal(G.atkOf(s), s.player.atk + 1, '专注攻击 +1');
+  s.player.sanity = 81;
+  assert.equal(G.atkOf(s), s.player.atk + 2, '英勇再 +1');
 });
 
 test('护盾：先于生命承伤，每层重置，守夜灯每层补 2', () => {
@@ -2872,7 +2927,7 @@ test('识破收益只在解出时结算：插旗本身不发金币', () => {
 test('识破削弱后，预演与结算读的是同一份被削过的属性', () => {
   const { s, threats } = solveWith('all', ['siegeBreak', 'moraleBreak']);
   const t = threats.find((x) => x.mob && x.mob.hp > 0);
-  const f = G.forecast(s.player, t.mob);
+  const f = G.forecast(s.player, t.mob, G.atkOf(s));
   s.player.hp = s.player.maxHp = 9999;
   const c = G.attack(s, t.i).find((e) => e.type === 'combat');
   assert.equal(c.take, f.take);

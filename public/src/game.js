@@ -68,6 +68,21 @@ export const SHIELD_CAP = 6;
 export const SHIELD_POTION_GAIN = 3;
 export const RELIC_SHIELD_LANTERN = 2;   // 守夜灯：每层开始的护盾
 export const RELIC_SHIELD_CORE_BONUS = 2; // 盾芯：护盾药剂额外护盾
+
+// 理智：0–100。高于 80 英勇，低于 60 恐慌，低于 20 绝望；只影响面板，不引入随机。
+export const SANITY_MAX = 100;
+export const SANITY_START = 80;
+export const SANITY_VALOR = 80;
+export const SANITY_PANIC = 60;
+export const SANITY_DESPAIR = 20;
+export const SANITY_FLOOR_LOSS_CAP = 3; // 每层最多被磨掉的理智
+// 状态：燃烧/中毒按「战斗交换或下行一层」结算一次，持续回合数写在状态上。
+export const BURN_TURNS = 5;
+export const BURN_DMG = 1;         // 基础灼伤下限
+export const BURN_PCT = 0.1;       // 灼伤起始值：生命上限的 10%，随上限成长
+export const POISON_TURNS = 10;
+export const DEFBREAK_TURNS = 5;
+export const FOCUS_TURNS = 5;
 export const SOLVE_DEF_CUT = 1;        // 识破基础收益：本层全体怪物防御 −1
 export const SOLVE_FLAG_GOLD = 2;      // 每面插对的旗换 4 金币
 export const SOLVE_PERFECT_XP = 3;    // 剩余威胁全部插旗（完美识破）的额外经验
@@ -90,7 +105,7 @@ export const HAZARD_TICK = 5;
 // 事件不是威胁，不计入邻格数字；出现即亮在棋盘上，点开购买，价格沿用商店曲线。
 export const EVENT_KINDS = ['shopSupply', 'shopRelic', 'shrine'];
 export const EVENT_ITEMS = {
-  shopSupply: ['potion', 'scroll', 'bomb', 'shield'],
+  shopSupply: ['potion', 'scroll', 'bomb', 'shield', 'antidote'],
   shopRelic: ['relic'],
   shrine: ['whet', 'plate', 'elixir', 'pouch'],
 };
@@ -117,7 +132,7 @@ export const BOX_STAGES = [
 ];
 export const BOX_BREAK_ATK = 30;       // 攻击力达到这个值才能砸开匣子
 export const EVENT_STOCK = {
-  shopSupply: { potion: 2, scroll: 2, bomb: 2, shield: 2 },
+  shopSupply: { potion: 2, scroll: 2, bomb: 2, shield: 2, antidote: 2 },
   shopRelic: { relic: 3 },
   shrine: { whet: 1, plate: 1, elixir: 1, pouch: 1 },
 };
@@ -165,6 +180,7 @@ export const SHOP = [
   { id: 'scroll', icon: 'scroll', base: 10 },
   { id: 'bomb', icon: 'bomb', base: 10 },
   { id: 'shield', icon: 'shield', base: 10 },
+  { id: 'antidote', icon: 'flask', base: 10 },
 ];
 // 遗物按品级定价：遗物商店会亮出具体一件，购买前就知道品级与价格。
 export const RELIC_PRICE = { common: 25, rare: 35, epic: 50 };
@@ -183,6 +199,7 @@ export const shopName = (it) => tr('shop.' + it.id + '.name');
 export const shopDesc = (it, s) => {
   if (it.id === 'pouch') return tr('shop.pouch.desc', { have: Math.min(FLAG_BONUS_CAP, (s && s.flagBonus) || 0), cap: FLAG_BONUS_CAP });
   if (it.id === 'shield') return tr('shop.shield.desc', { n: shieldGain(s) });
+  if (it.id === 'antidote') return tr('shop.antidote.desc');
   return tr('shop.' + it.id + '.desc', it.id === 'bomb' && s ? { dmg: bombBase(s) } : SHOP_PARAMS[it.id]);
 };
 
@@ -514,8 +531,12 @@ export const RELICS = [
 
   { id: 'ironStomach', icon: 'flask', cat: 'supply', rarity: 'common' },
   { id: 'wardLantern', icon: 'torch', cat: 'supply', rarity: 'common' },
+  { id: 'mindBell', icon: 'bell', cat: 'supply', rarity: 'common' },
+  { id: 'wormwood', icon: 'flask', cat: 'supply', rarity: 'common' },
+  { id: 'wetFelt', icon: 'shield', cat: 'supply', rarity: 'common' },
   { id: 'alchemist', icon: 'potion', cat: 'supply', rarity: 'rare' },
   { id: 'shieldCore', icon: 'shield', cat: 'supply', rarity: 'rare' },
+  { id: 'rosary', icon: 'bell', cat: 'supply', rarity: 'rare' },
   { id: 'mint', icon: 'coin', cat: 'supply', rarity: 'common' },
   { id: 'lootSack', icon: 'coin', cat: 'supply', rarity: 'common' },
   { id: 'bounty', icon: 'coin', cat: 'supply', rarity: 'rare' },
@@ -566,6 +587,10 @@ const RELIC_PARAMS = {
   whetstone: { atk: RELIC_WHETSTONE_ATK },
   ribguard: { def: RELIC_RIB_DEF },
   wardLantern: { n: RELIC_SHIELD_LANTERN },
+  mindBell: { n: 5 },
+  rosary: { n: 4 },
+  wormwood: { n: 3 },
+  wetFelt: { n: 2 },
   shieldCore: { n: RELIC_SHIELD_CORE_BONUS },
   bloodSac: { hp: RELIC_BLOOD_SAC_HP },
   thornMail: { n: RELIC_THORN_MAIL },
@@ -648,7 +673,7 @@ export function sacrificeFloorFor(seed) {
   return f;
 }
 
-function applyDoll(s) {
+function applyDoll(s, out) {
   const p = s.player;
   s.doll = true;
   p.atk = Math.max(1, p.atk - 1);
@@ -656,6 +681,7 @@ function applyDoll(s) {
   p.maxHp = Math.max(1, p.maxHp - 2);
   p.hp = Math.min(p.hp, p.maxHp);
   syncRelicMods(s);
+  loseSanity(s, 10, out, true);
 }
 
 function grantRandomRelic(s, rarity, out, list) {
@@ -691,7 +717,7 @@ export function spinWheel(s, i) {
   else if (o.id === 'potions') s.player.potions += o.n;
   else if (o.id === 'scrolls') s.player.scrolls += o.n;
   else if (o.id === 'shield') gainShield(s, o.n, out);
-  else if (o.id === 'doll') applyDoll(s);
+  else if (o.id === 'doll') applyDoll(s, out);
   else if (o.id === 'relicTwo') { grantRandomRelic(s, o.rarity, out, t.wheelRelics); grantRandomRelic(s, o.rarity, out, t.wheelRelics); }
   else if (o.rarity) grantRandomRelic(s, o.rarity, out, t.wheelRelics);
   if (o.id !== 'relicCommon' && o.id !== 'relicEpic' && o.id !== 'relicTwo') say(s, 'log.wheel.' + o.id, o, o.id === 'doll' ? 'bad' : 'good');
@@ -757,6 +783,7 @@ export function boxChoose(s, i, action) {
   if (p.hp <= st.cost) { say(s, 'log.box.no', { cost: st.cost }, 'warn'); ev(out, 'deny'); return out; }
   hurt(s, st.cost, out, 'sacrifice');
   if (s.status !== 'playing') return out;
+  loseSanity(s, 3, out, true);
   t.boxRelics = t.boxRelics || [];
   const rid = grantRandomRelic(s, st.rarity, out, t.boxRelics);
   if (st.gold) addGold(s, st.gold, out);
@@ -808,17 +835,22 @@ export function visibleMobs(s) {
 export function atkOf(s) {
   const p = s.player;
   let atk = p.atk;
+  const sane = Number.isFinite(p.sanity) ? p.sanity : SANITY_START;
+  if (sane > SANITY_VALOR) atk += 1;
+  else if (sane < SANITY_PANIC) atk -= 1;
+  if (sane < SANITY_DESPAIR) atk -= 1;
+  if (p.focus > 0) atk += 1;
   if (hasTalent(s, 'gladiator') && visibleMobs(s) === 1) atk += 2;
   // 城垛：护盾还在时攻击 +1，逼玩家在「留着挡伤害」和「用掉换输出」之间取舍
   if (hasRelic(s, 'bastion') && (p.shield || 0) > 0) atk += 1;
-  return atk;
+  return Math.max(1, atk);
 }
 // 偷袭就是白挨一次普通攻击：攻击 − 防御，并按战斗同一套减伤结算。
 // 小 BOSS 的攻击带破甲：玩家的防御只按 30% 生效。
 // 深度越往后玩家防御涨得比怪物攻击快，不破甲的话它的每一口都会被压成 1 点。
 export const MINI_PIERCE = 0.7;
 export const mobPierce = (m) => (m && m.mini ? MINI_PIERCE : 0);
-const incoming = (p, m) => hitDamage(m.atk, Math.floor(p.def * (1 - mobPierce(m))));
+const incoming = (p, m) => hitDamage(m.atk, Math.floor(Math.max(0, (p.def || 0) - (p.defPenalty || 0)) * (1 - mobPierce(m))));
 
 export function ambushDamage(p, mob) {
   const perHit = incoming(p, mob);
@@ -867,7 +899,7 @@ export function createRun(difficulty = 'normal', seed = Date.now()) {
     floor: 1,
     tiles: [],
     generated: false,
-    player: { hp: d.hp, maxHp: d.hp, atk: 2, def: 0, lv: 1, xp: 0, xpNext: 6, gold: d.gold, potions: 2, bombs: 1, scrolls: 1, shield: 0, takeMul: 1, takeFlat: 0, eliteAtkBonus: 0, ambushMul: 1, freeKill: false, thorns: 0, atkBonus: 0, goldBonus: 0, wardBonus: 0, killHeal: 0 },
+    player: { hp: d.hp, maxHp: d.hp, atk: 2, def: 0, lv: 1, xp: 0, xpNext: 6, gold: d.gold, potions: 2, bombs: 1, scrolls: 1, antidotes: 0, shield: 0, sanity: SANITY_START, sanityFloorLoss: 0, burn: null, poison: null, defBreak: null, focus: 0, defPenalty: 0, takeMul: 1, takeFlat: 0, eliteAtkBonus: 0, ambushMul: 1, freeKill: false, thorns: 0, atkBonus: 0, goldBonus: 0, wardBonus: 0, killHeal: 0 },
     talent: null,
     talentPending: true,
     bought: {},
@@ -970,6 +1002,7 @@ export function buildFloor(s) {
   s.pendingWheel = -1;
   s.pendingSacrifice = -1;
   s.hazardClock = 0;
+  s.sanityFloorLoss = 0;
   s.relicState.firstKill = false;
   // 临时护盾只保一层：下楼清空，再由守夜灯之类的来源重新发放
   s.player.shield = hasRelic(s, 'wardLantern') ? Math.min(SHIELD_CAP, RELIC_SHIELD_LANTERN) : 0;
@@ -1493,6 +1526,11 @@ function revealSolved(s, out) {
   if (perfect && hasRelic(s, 'perfectMind')) xp += RELIC_MIND_XP;
   if (correct && hasRelic(s, 'tally')) xp += correct * RELIC_TALLY_XP;
   if (xp) gainXp(s, xp, out);
+  if (perfect) {
+    s.player.focus = FOCUS_TURNS;
+    gainSanity(s, 5 + (hasRelic(s, 'mindBell') ? 5 : 0), out);
+    say(s, 'log.focus', 'good');
+  }
   if (perfect && hasRelic(s, 'chronicle')) {
     const h = heal(s, Math.ceil(s.player.maxHp * RELIC_CHRONICLE_HEAL), out);
     say(s, 'log.chronicle', { hp: h }, 'good');
@@ -1680,6 +1718,11 @@ function hurt(s, amount, out, source, at = -1, mobId = null) {
   return amount;
 }
 
+function applyMobDebuff(s, m, out) {
+  if (!m) return;
+  if (m.mini) { applyDefBreak(s); say(s, 'log.defbreak.apply', 'bad'); ev(out, 'status', { id: 'defBreak' }); }
+}
+
 function heal(s, amount, out) {
   const p = s.player;
   const real = Math.min(amount, p.maxHp - p.hp);
@@ -1695,6 +1738,109 @@ function addGold(s, amount, out) {
   syncRelicMods(s);
   ev(out, 'gold', { amount: real });
   return real;
+}
+
+/* ─────────── 理智与状态 ─────────── */
+export const sanityState = (s) => {
+  const v = s && s.player ? (Number.isFinite(s.player.sanity) ? s.player.sanity : SANITY_START) : SANITY_START;
+  return v > SANITY_VALOR ? 'valor' : v < SANITY_DESPAIR ? 'despair' : v < SANITY_PANIC ? 'panic' : '';
+};
+export function syncStatus(s) {
+  const p = s.player;
+  if (!p) return;
+  const sane = Number.isFinite(p.sanity) ? p.sanity : SANITY_START;
+  p.defPenalty = p.defBreak ? p.defBreak.amount : 0;
+}
+export function defOf(s) {
+  const p = s.player;
+  return Math.max(0, (p.def || 0) - (p.defPenalty || 0));
+}
+function sanityCross(s, before, out) {
+  const a = before > SANITY_VALOR ? 'valor' : before < SANITY_DESPAIR ? 'despair' : before < SANITY_PANIC ? 'panic' : '';
+  const b = sanityState(s);
+  if (a === b) return;
+  if (b) say(s, 'log.sanity.' + b, 'bad');
+  else if (a) say(s, 'log.sanity.calm', 'good');
+  ev(out, 'sanity', { value: s.player.sanity, state: b });
+}
+export function loseSanity(s, n, out, force = false) {
+  const p = s.player;
+  if (!p || !Number.isFinite(p.sanity) || n <= 0) return;
+  const used = Number.isFinite(s.sanityFloorLoss) ? s.sanityFloorLoss : 0;
+  const left = Math.max(0, SANITY_FLOOR_LOSS_CAP - used);
+  const real = force ? n : Math.min(n, left);
+  if (real <= 0) return;
+  if (!force) s.sanityFloorLoss = used + real;
+  const before = p.sanity;
+  p.sanity = Math.max(0, before - real);
+  sanityCross(s, before, out);
+  syncStatus(s);
+}
+export function gainSanity(s, n, out) {
+  const p = s.player;
+  if (!p || !Number.isFinite(p.sanity) || n <= 0) return;
+  const before = p.sanity;
+  p.sanity = Math.min(SANITY_MAX, before + n);
+  sanityCross(s, before, out);
+  syncStatus(s);
+}
+export function applyBurn(s) {
+  const p = s.player;
+  const turns = Math.max(1, BURN_TURNS - (hasRelic(s, 'wetFelt') ? 2 : 0));
+  const dmg = Math.max(BURN_DMG, Math.floor((p.maxHp || 10) * BURN_PCT));
+  if (p.burn) { p.burn.turns = Math.min(10, p.burn.turns + turns); p.burn.dmg = Math.max(p.burn.dmg, dmg); }
+  else p.burn = { turns, dmg };
+}
+export function applyPoison(s) {
+  const p = s.player;
+  if ((p.antidotes || 0) > 0) {
+    p.antidotes--;
+    say(s, 'log.antidote.auto', 'good');
+    return;
+  }
+  const turns = Math.max(1, POISON_TURNS - (hasRelic(s, 'wormwood') ? 3 : 0));
+  if (p.poison) p.poison.turns = turns;
+  else p.poison = { turns };
+}
+export function applyDefBreak(s) {
+  const p = s.player;
+  if (p.defBreak) {
+    p.defBreak.turns = Math.min(10, p.defBreak.turns + DEFBREAK_TURNS);
+    p.defBreak.amount = Math.min(2, p.defBreak.amount + 1);
+  } else p.defBreak = { turns: DEFBREAK_TURNS, amount: 1 };
+  syncStatus(s);
+}
+export function tickStatuses(s, out) {
+  const p = s.player;
+  if (!p || s.status !== 'playing') return;
+  if (p.burn && p.burn.turns > 0) {
+    const raw = p.burn.dmg;
+    const absorb = Math.min(Math.max(0, p.shield || 0), raw);
+    if (absorb > 0) {
+      p.shield = Math.max(0, p.shield - absorb);
+      say(s, 'log.shield.absorb', { n: absorb }, 'good');
+      ev(out, 'shieldAbsorb', { amount: absorb });
+    }
+    const dmg = raw - absorb;
+    if (dmg > 0) { say(s, 'log.burn.tick', { n: dmg }, 'bad'); hurt(s, dmg, out, 'burn'); }
+    if (s.status !== 'playing') return;
+    p.burn.dmg = Math.max(1, p.burn.dmg - 1);
+    p.burn.turns--;
+    if (p.burn.turns <= 0) p.burn = null;
+  }
+  if (p.poison && p.poison.turns > 0) {
+    say(s, 'log.poison.tick', 'bad');
+    hurt(s, 1, out, 'poison');
+    if (s.status !== 'playing') return;
+    p.poison.turns--;
+    if (p.poison.turns <= 0) p.poison = null;
+  }
+  if (p.defBreak && p.defBreak.turns > 0) {
+    p.defBreak.turns--;
+    if (p.defBreak.turns <= 0) p.defBreak = null;
+    syncStatus(s);
+  }
+  if (p.focus > 0) p.focus--;
 }
 
 // ---------- reveal ----------
@@ -1745,6 +1891,8 @@ function openTile(s, i, out, opts = {}) {
     ev(out, 'fireBurn', { i, dmg });
     hurt(s, dmg, out, 'fire', i);
     if (s.status !== 'playing') return;
+    applyBurn(s);
+    say(s, 'log.burn.apply', 'bad');
   }
 
   if (t.kind === 'wheel' && !t.used) { s.pendingWheel = i; ev(out, 'wheel', { i }); return; }
@@ -1775,6 +1923,10 @@ function openTile(s, i, out, opts = {}) {
         ev(out, 'ambush', { i, dmg: 0 });
       }
       if (s.status !== 'playing') return;
+      loseSanity(s, 2, out);
+      applyMobDebuff(s, t.mob, out);
+      // 毒来自「砖下突然咬你一口」：只有偷袭的蜘蛛会留下毒，正面反击不会
+      if (t.mob.icon === 'spider') { applyPoison(s); say(s, 'log.poison.apply', 'bad'); ev(out, 'status', { id: 'poison' }); }
       s.pendingCombat = i;
       s.forcedCombat = i;
     } else {
@@ -2247,6 +2399,8 @@ export function strike(s, i) {
   const t = s.tiles[i];
   if (!t || !t.mob || t.mob.hp <= 0) return out;
   const p = s.player, m = t.mob;
+  tickStatuses(s, out);
+  if (s.status !== 'playing') return out;
   const f = forecastOnce(p, m, atkOf(s));
   const forced = s.forcedCombat === i;
   // 普通遭遇不会被一击必死拖下水；偷袭战无路可退，只能硬吃。
@@ -2279,7 +2433,9 @@ export function strike(s, i) {
   if (f.take > 0) {
     hurt(s, f.take, out, 'mob', i, m.id);
     if (s.status !== 'playing') return out;
+    loseSanity(s, 1, out);
   }
+  applyMobDebuff(s, m, out);
   if (f.thorns > 0 && m.hp > 0) {
     const had = m.hp;
     m.hp = Math.max(0, m.hp - f.thorns);
@@ -2291,6 +2447,7 @@ export function strike(s, i) {
       return afterKill(s, t, out);
     }
   }
+  tickStatuses(s, out);
   return finish(s, out);
 }
 
@@ -2300,6 +2457,8 @@ export function attack(s, i) {
   const t = s.tiles[i];
   if (!t || !t.mob || t.mob.hp <= 0) return out;
   const p = s.player;
+  tickStatuses(s, out);
+  if (s.status !== 'playing') return out;
   const f = forecast(p, t.mob, atkOf(s));
   const forced = s.forcedCombat === i;
   s.pendingCombat = -1;
@@ -2314,6 +2473,8 @@ export function attack(s, i) {
   }
   if (f.take > 0) hurt(s, f.take, out, 'mob', i, t.mob.id);
   if (s.status !== 'playing') return out;
+  if (f.take > 0) loseSanity(s, 1, out);
+  if (f.counters > 0) applyMobDebuff(s, t.mob, out);
   // 墓园：预演已把第二管血算进回合与反击，这里只补一条叙事与动画，奖励仍然只结一次。
   if (t.mob.reviveHp && !t.mob.revived) {
     t.mob.revived = true;
@@ -2397,6 +2558,10 @@ export function buy(s, id) {
     const g = gainShield(s, shieldGain(s), out);
     say(s, 'log.shield.gain', { n: g }, 'good');
   }
+  if (id === 'antidote') {
+    if (p.poison) { p.poison = null; say(s, 'log.antidote.cure', 'good'); }
+    else { p.antidotes = (p.antidotes || 0) + 1; say(s, 'log.antidote.store', 'good'); }
+  }
   if (id === 'scroll') p.scrolls++;
   if (id === 'bomb') p.bombs++;
   say(s, 'log.buy', { item: ref('shop.' + item.id + '.name'), price }, 'good');
@@ -2430,6 +2595,7 @@ export function robShop(s, i) {
   const t = s.tiles[i];
   if (!t || t.kind !== 'shopRelic' || !t.robbery || s.shopRobbed) { ev(out, 'deny'); return out; }
   s.shopRobbed = true;
+  loseSanity(s, 5, out, true);
   t.robbery = false;
   t.robLoot = Array.isArray(t.relicOffer) ? t.relicOffer.slice() : [];
   t.relicOffer = [];
@@ -2519,6 +2685,7 @@ export function altarChoose(s, i, choice) {
   } else if (choice === 'pray') {
     const pct = hasRelic(s, 'altarGrace') ? 0.75 : BAL.prayPct;
     const h = heal(s, Math.ceil(p.maxHp * pct), out);
+    gainSanity(s, 5, out);
     say(s, 'log.altar.pray', { n: h }, 'good');
   } else if (choice === 'banner') {
     s.flagBonus += ALTAR_FLAG_BONUS;
@@ -2617,6 +2784,11 @@ export function tryDescend(s) {
     say(s, 'log.strata', { def: STRATA_DEF, hp: STRATA_HP }, 'magic');
   }
   s.floor++;
+  s.sanityFloorLoss = 0;
+  loseSanity(s, 1, out);
+  if (hasRelic(s, 'rosary')) gainSanity(s, 4, out);
+  tickStatuses(s, out);
+  if (s.status !== 'playing') return out;
   buildFloor(s);
   const page = rollLogPage(s);
   if (page) {
@@ -2863,7 +3035,17 @@ export function deserialize(text) {
     s.player.def = Math.max(0, Math.floor(num(s.player.def, 1)));
     s.player.atk = Math.max(1, Math.floor(num(s.player.atk, 2)));
     s.player.shield = Math.min(SHIELD_CAP, Math.max(0, Math.floor(num(s.player.shield, 0))));
-    for (const k of ['gold', 'potions', 'bombs', 'scrolls']) s.player[k] = Math.max(0, Math.floor(num(s.player[k], 0)));
+    s.player.sanity = Math.min(SANITY_MAX, Math.max(0, num(s.player.sanity, SANITY_START)));
+    s.sanityFloorLoss = 0;
+    const stObj = (v) => (v && typeof v === 'object' ? v : null);
+    const b = stObj(s.player.burn);
+    s.player.burn = b && b.turns > 0 ? { turns: Math.min(10, Math.max(0, Math.floor(b.turns))), dmg: Math.max(1, Math.floor(b.dmg || BURN_DMG)) } : null;
+    const po = stObj(s.player.poison);
+    s.player.poison = po && po.turns > 0 ? { turns: Math.min(10, Math.max(0, Math.floor(po.turns))) } : null;
+    const db = stObj(s.player.defBreak);
+    s.player.defBreak = db && db.turns > 0 ? { turns: Math.min(10, Math.max(0, Math.floor(db.turns))), amount: Math.min(2, Math.max(1, Math.floor(db.amount || 1))) } : null;
+    s.player.focus = Math.max(0, Math.floor(num(s.player.focus, 0)));
+    for (const k of ['gold', 'potions', 'bombs', 'scrolls', 'antidotes']) s.player[k] = Math.max(0, Math.floor(num(s.player[k], 0)));
     // 承伤/增伤从百分比改为具体数值：这些派生字段一律按遗物重建，
     // 老存档里的 0.75 倍承伤、0.6 倍精英承伤都已作废。龙鳞护符改成防御，按差额补上。
     const owned = s.relics;
@@ -2874,6 +3056,7 @@ export function deserialize(text) {
     const wardWant = relic('dragonWard') ? RELIC_WARD_DEF : 0;
     s.player.def += wardWant - (Number.isFinite(s.player.wardBonus) ? s.player.wardBonus : 0);
     s.player.wardBonus = wardWant;
+    syncStatus(s);
     s.stats = s.stats && typeof s.stats === 'object' ? s.stats : {};
     s.stats.chests = Number.isFinite(s.stats.chests) ? Math.max(0, s.stats.chests) : 0;
     s.stats.chestRelics = Number.isFinite(s.stats.chestRelics) ? Math.max(0, s.stats.chestRelics) : 0;
