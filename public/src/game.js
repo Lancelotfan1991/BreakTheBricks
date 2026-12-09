@@ -706,7 +706,20 @@ export function boxChoose(s, i, action) {
   if (!t || t.kind !== 'sacrifice' || t.used || !s.box) return out;
   const p = s.player;
   const stage = s.box.stage || 0;
-  if (action === 'stop') { s.pendingSacrifice = -1; ev(out, 'boxStop', { i }); return out; }
+  if (action === 'stop') {
+    // 适可而止＝彻底收手：匣子沉回岩缝，之后不能再回来
+    if ((s.box.stage || 0) > 0) {
+      t.used = true;
+      t.kind = 'empty';
+      t.boxRelics = null;
+      s.box.done = true;
+      s.sacrificeUsed = true;
+      say(s, 'log.box.stop', 'magic');
+    }
+    s.pendingSacrifice = -1;
+    ev(out, 'boxStop', { i });
+    return out;
+  }
 
   if (action === 'attack') {
     if (p.atk < BOX_BREAK_ATK) {

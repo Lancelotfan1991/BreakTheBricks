@@ -1436,7 +1436,7 @@ function openBox(i) {
        </button>
        ${stage > 0 ? `<button class="opt" data-sheet="box" data-i="${i}" data-action="stop">
          <span class="opt-ic">${svg('close')}</span>
-         <span class="opt-tx"><b>${tr('ui.box.reach.stop')}</b></span>
+         <span class="opt-tx"><b>${tr('ui.box.reach.stop')}</b><span>${tr('ui.box.reach.stop.hint')}</span></span>
        </button>` : ''}
        <button class="opt ${canBreak ? 'opt-danger' : ''}" data-sheet="box" data-i="${i}" data-action="attack">
          <span class="opt-ic">${svg('sword')}</span>
@@ -1979,7 +1979,6 @@ function onActionClick(e) {
     case 'box': {
       const i = +b.dataset.i;
       const action = b.dataset.action;
-      if (action === 'stop') { closeSheet(); break; }
       const evs = G.boxChoose(S, i, action);
       consume(evs); render(); saveRun();
       if (S.pendingCombat === i) { closeSheet(); openCombat(i); break; }
