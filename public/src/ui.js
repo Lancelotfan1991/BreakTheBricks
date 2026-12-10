@@ -183,10 +183,10 @@ function tileView(t) {
     cls += t.kind === 'boss' ? ' tile-boss' : t.kind === 'mini' ? ' tile-mini' : t.kind === 'elite' ? ' tile-elite' : ' tile-mob';
     if (t.summoned) cls += ' tile-summoned';
     if (m.reviveHp && !m.revived) cls += ' tile-revive';
-    // 裸数字会被误读成邻雷数，三项属性各带图标；防御为 0 的怪省略，省出横向空间
+    // 裸数字会被误读成邻雷数，三项属性各带图标；攻/防为 0 的怪省略该格，省出横向空间
     inner = svg(m.icon) + '<span class="tile-stats">'
       + `<i class="ts-hp">${svg('heart')}<b>${m.hp}</b></i>`
-      + `<span class="ts-row"><i class="ts-atk">${svg('sword')}<b>${m.atk}</b></i>`
+      + `<span class="ts-row">${m.atk ? `<i class="ts-atk">${svg('sword')}<b>${m.atk}</b></i>` : ''}`
       + (m.def ? `<i class="ts-def">${svg('shield')}<b>${m.def}</b></i>` : '')
       + '</span></span>';
     // 召唤出来的精锐不掉钥匙：角标改成法术纹，避免玩家误以为它是钥匙守卫
@@ -315,12 +315,12 @@ function updateBossBar() {
   document.body.classList.toggle('boss-floor', !!t || bossDying);
   if (!t) return;
   const m = t.mob;
-  el.bossName.textContent = G.mobName(m);
+  el.bossName.textContent = G.mobDisplayName(m);
   el.bossFill.style.transform = `scaleX(${Math.max(0, m.hp / m.maxHp)})`;
   paintCells(el.bossCells, m.hp, m.maxHp);
   el.bossHp.textContent = `${m.hp} / ${m.maxHp}`;
   el.bossAtk.textContent = String(m.atk);
-  el.bossBar.setAttribute('aria-label', tr('ui.boss.aria', { name: G.mobName(m), hp: m.hp, max: m.maxHp, atk: m.atk }));
+  el.bossBar.setAttribute('aria-label', tr('ui.boss.aria', { name: G.mobDisplayName(m), hp: m.hp, max: m.maxHp, atk: m.atk }));
 }
 
 // 龙王第一次亮在棋盘上：咆哮、震屏、红光，一次把「这一层不一样」说完
@@ -338,7 +338,7 @@ function announceBoss() {
   fx.magic(c.x, c.y);
   b.classList.add('boss-in');
   setTimeout(() => b.classList.remove('boss-in'), 1300);
-  toast(tr('ui.toast.boss', { name: G.mobName(t.mob) }), 'magic');
+  toast(tr('ui.toast.boss', { name: G.mobDisplayName(t.mob) }), 'magic');
 }
 
 function markBossFelled(mob) {
@@ -800,6 +800,17 @@ function consume(events) {
         break;
       }
       case 'encounter': audio.play('open'); fx.haptic('light'); break;
+      case 'bossNext': {
+        toast(tr('ui.toast.heartNext', { phase: tr('mob.heart.phase.' + e.phase) }), 'bad');
+        fx.flash('boss');
+        fx.shake(el.game, 'heavy');
+        audio.play('boss');
+        break;
+      }
+      case 'bossCharge': {
+        if (e.left <= 2) toast(tr('ui.toast.heartDoom', { n: e.left }), 'bad');
+        break;
+      }
       case 'logPage': {
         if (!meta.logs) meta.logs = {};
         if (!meta.logs[e.id]) {
@@ -1198,6 +1209,12 @@ function openCombat(i) {
   const tag = t.kind === 'boss' ? tr('ui.combat.tag.boss')
     : t.kind === 'mini' ? tr('ui.combat.tag.mini')
       : t.kind === 'elite' ? tr('ui.combat.tag.elite') : '';
+  const phaseTag = m.finalBoss ? G.heartPhaseName(m) : '';
+  const heartSkill = m.finalBoss
+    ? m.phaseId === 'shell' ? tr('ui.combat.heart.shell')
+      : m.phaseId === 'tentacle' ? tr('ui.combat.heart.tentacle', { sanity: G.HEART.tentacle.sanity, poison: G.HEART.tentacle.poison, burn: G.HEART.tentacle.burn })
+        : tr('ui.combat.heart.core', { grow: G.HEART.core.grow, heal: G.HEART.core.heal, sanity: G.HEART.core.sanity, left: G.heartDoomLeft(m) })
+    : '';
   const ambushRaw = forced ? G.ambushDamage(p, m) : 0;
   const ambushAbs = Math.min(Math.max(0, p.shield || 0), ambushRaw);
   const ambushDmg = ambushRaw - ambushAbs;
@@ -1222,11 +1239,11 @@ function openCombat(i) {
     }
     return `<span class="cpop-cells">${out}</span>`;
   };
-  const act = f.lethal && !forced ? 'ui.combat.attack.lethal' : 'ui.combat.attack';
+  const act = f.doomLethal ? 'ui.combat.attack.doom' : f.lethal && !forced ? 'ui.combat.attack.lethal' : 'ui.combat.attack';
   // 击杀掉落：并进标题行，不再单独占一行
   const drop = t.kind === 'elite' ? tr('ui.combat.trait.elite')
     : t.kind === 'mini' ? tr('ui.combat.trait.mini')
-      : t.kind === 'boss' ? tr('ui.combat.trait.boss')
+      : t.kind === 'boss' ? (m.finalBoss ? '' : tr('ui.combat.trait.boss'))
         : t.summoned ? tr('ui.combat.trait.summoned') : '';
   const auraNote = m.aura ? tr('ui.combat.aura', { atk: m.aura.atk, def: m.aura.def }) : '';
   const statChip = (icon, label, val) => `<span class="cpop-stat">${svg(icon)}<i>${label}</i><b>${val}</b></span>`;
@@ -1242,6 +1259,7 @@ function openCombat(i) {
     <div class="cpop-head">
       <b class="cpop-name">${G.mobName(m)}</b>
       ${tag ? `<span class="cpop-tag">${tag}</span>` : ''}
+      ${phaseTag ? `<span class="cpop-tag heart">${phaseTag}</span>` : ''}
       ${drop ? `<span class="cpop-drop">${drop}</span>` : ''}
       ${m.mini ? `<span class="cpop-drop pierce">${tr('ui.combat.trait.pierce')}</span>` : ''}
       ${m.burn ? `<span class="cpop-drop burn">${tr('ui.combat.trait.burn', { n: m.burn })}</span>` : ''}
@@ -1265,12 +1283,14 @@ function openCombat(i) {
       ${statChip('coin', tr('ui.combat.stat.gold'), m.gold)}
     </div>
     ${stTags.length ? `<div class="cpop-status">${stTags.join(' · ')}</div>` : ''}
+    ${heartSkill ? `<p class="cpop-warn heart">${heartSkill}</p>` : ''}
+    ${f.reflect > 0 ? `<p class="cpop-warn heart">${tr('ui.combat.heart.reflect', { n: f.reflect })}</p>` : ''}
+    ${f.doomLethal ? `<p class="cpop-warn heart">${tr('ui.combat.once.doom', { hp: p.hp })}</p>` : ''}
     ${f.absorb > 0 ? `<p class="cpop-warn shield">${tr('ui.combat.shield.absorb', { n: f.absorb })}</p>` : ''}
-    ${f.lethal && !forced ? `<p class="cpop-warn">${tr('ui.combat.once.lethal', { take: f.take, hp: p.hp })}</p>` : ''}
+    ${f.lethal && !forced && !f.doomLethal ? `<p class="cpop-warn">${tr('ui.combat.once.lethal', { take: f.take, hp: p.hp })}</p>` : ''}
     ${auraNote ? `<p class="cpop-warn">${auraNote}</p>` : ''}
     ${ambushNote ? `<p class="cpop-warn">${ambushNote}</p>` : ''}
     ${f.revive ? `<p class="cpop-warn">${tr('ui.combat.once.revive', { hp: m.reviveHp, take: f.take })}</p>` : ''}
-    ${f.lethal && !forced ? `<p class="cpop-warn">${tr('ui.combat.once.lethal', { take: f.take, hp: p.hp })}</p>` : ''}
     <div class="cpop-acts">
       <button class="cpop-act ${f.lethal && !forced ? 'danger' : 'go'}" data-sheet="attack" data-i="${i}">${svg('sword')}<span>${tr(act)}</span></button>
       ${p.bombs > 0 ? `<button class="cpop-act" data-sheet="bomb" data-i="${i}">${svg('bomb')}<b>${p.bombs}</b></button>` : ''}

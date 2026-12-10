@@ -33,7 +33,7 @@
 | 形态 | 纯静态 PWA（`public/manifest.webmanifest`、`public/sw.js`）+ Capacitor 安卓壳（`capacitor.config.json`，`appId: com.lancelotfan.breakthebrick`） |
 | 部署 | Cloudflare Pages：`wrangler.toml`（`pages_build_output_dir = "public"`），`npm run deploy` = `wrangler pages deploy public --project-name=break-the-brick` |
 | 代码量 | `game.js` ≈ 2326 行（纯逻辑）、`ui.js` ≈ 1738 行（DOM）、`zh-CN.js` ≈ 892 行文案、`styles.css` ≈ 853 行、`index.html` ≈ 180 行 |
-| 内容量 | 30 层 · 3 区域 · 3 主题 · 40 种怪（28 杂兵 + 4 守卫 + 4 小 BOSS + 4 首领）· 65 件遗物 · 4 个天赋 · 9 种商店条目 · 6 类事件格（3 商店 + 3 遗骸）· 3 个隐藏事件 · 5 类地城机关 |
+| 内容量 | 30 层 · 3 区域 · 3 主题 · 41 种怪（28 杂兵 + 4 守卫 + 4 小 BOSS + 4 区域首领 + 最终首领）· 65 件遗物 · 4 个天赋 · 9 种商店条目 · 6 类事件格（3 商店 + 3 遗骸）· 3 个隐藏事件 · 5 类地城机关 |
 | 测试 | 200 条 `node:test` 用例（`game.test.mjs` 175、`machines.test.mjs` 18、`i18n.test.mjs` 7），当前全绿 |
 | 存档 | `localStorage`：`bbr.run`（当前局）、`bbr.meta`（跨局战绩/勋章）、`bbr.seen`（首局引导看过没）、`bbr.diff`（上次难度）、`bbr.audio`（音效开关，`audio.js:2`） |
 | 依赖 | 运行时零依赖；只有 Capacitor 相关（`@capacitor/core`、`@capacitor/android`、`@capacitor/haptics` + CLI `@capacitor/cli`） |
@@ -57,7 +57,7 @@
 | ⑦ 事件 / 商店 / 祭坛 | 点开对应格 | 每层 1 个事件格（供给铺 / 遗物铺 / 神龛 / 尸体 / 骸骨 / 墓碑）、每层 1 座祭坛（第 2 层起） | `game.js:1904`、`game.js:1956` |
 | ⑧ 找阶梯 + 钥匙 | 击杀钥匙守卫 | 非 Boss 层必须持钥匙才能下楼（第 1 层免钥匙）；Boss 层必须击杀龙王 | `game.js:1990` |
 | ⑨ 下层 | 点阶梯格 | 结算金币/回血/遗物钩子 → 换区时先选主题 → `floor++` 并 `buildFloor` | `game.js:1997` |
-| ⑩ 通关 | 第 30 层龙王倒下 | `status = 'won'`，写 meta 战绩与职业勋章 | `game.js:2063`、`game.js:2096` |
+| ⑩ 通关 | 第 30 层大地心脏倒下 | `status = 'won'`，写 meta 战绩与职业勋章 | `game.js:2063`、`game.js:2096` |
 
 **回合的定义**：只有真正改变棋盘的操作才算一回合（`tapInner` 返回 `spent: true`）——插旗、切模式、看预演、无效点击全部免费（`game.js:1446` 附近注释）。地城时钟只按回合走（见 3.8）。
 
@@ -72,7 +72,7 @@
 | 11–19 | act 2 | `inferno` 或 `totem`（玩家二选一） | — | 主题机制全开：火场 / 图腾 |
 | 20 | act 2 | 同上 | **焰狱魔君** `infernoLord` 或 **图腾巨像** `totemColossus` | 倒下后弹出**第三区主题二选一**：`grave` + 第二区没选的那个 |
 | 21–29 | act 3 | `grave` 或另一个 | — | 墓园（怪物半血复活）/ 火 / 图腾 |
-| 30 | act 3 | 同上 | **墓园君主** `graveLord` 等 | 龙王倒下即通关（`winRun`，`game.js:2096`） |
+| 30 | act 3 | 同上 | **大地心脏** `heart` | 最终首领，连续三场满血首领战：外壳 → 触手 → 核心；核心倒下即通关（`winRun`） |
 
 - 跨区**必须先选主题**才允许下楼：`tryDescend` 发现 `actThemes[nextAct]` 为空就设 `pendingTheme`/`themeChoices` 并拒绝（`game.js:2003` 附近）。这是整局仅有的两次路线选择。
 - 主题只由 `actThemes[2]` / `actThemes[3]` 决定，数组长度固定为 4（`game.js:22`），**首区恒为常规**。
@@ -200,7 +200,7 @@ gold = round((2 + 1×f) × loot)
 | `base`（第 1 区） | 洞穴蝠 / 腐黏怪 / 骸骨兵 / 织网蛛 / 穴居兽人 / 石像鬼 / 深渊怨灵 | 钥匙守卫 `guardian` | 深渊龙王 `dragon` |
 | `inferno` | 火绒蝠 / 熔心黏怪 / 焦骨兵 / 灰烬蛛 / 炎叉小鬼 / 黑曜魔像 / 烬火幽魂 | 熔火守卫 `emberWarden` | 焰狱魔君 `infernoLord` |
 | `totem` | 祭坛蝠 / 泥胚傀儡 / 刻文骸骨 / 图腾蛛 / 图腾兽人 / 石像守卫 / 守誓幽魂 | 图腾卫兵 `totemWarden` | 图腾巨像 `totemColossus` |
-| `grave` | 墓穴蝠 / 尸蜡团 / 复生骸骨 / 墓网蛛 / 食尸鬼 / 墓碑魔像 / 哀嚎幽魂 | 守墓人 `graveKeeper` | 墓园君主 `graveLord` |
+| `grave` | 墓穴蝠 / 尸蜡团 / 复生骸骨 / 墓网蛛 / 食尸鬼 / 墓碑魔像 / 哀嚎幽魂 | 守墓人 `graveKeeper` | —（第 30 层固定为大地心脏） |
 
 ### 3.4 战斗数学（确定性，无命中/暴击/浮动）
 
@@ -213,6 +213,16 @@ gold = round((2 + 1×f) × loot)
 | 偷袭 | `max(0, round((mobAtk - def) × takeMul × ambushMul) - takeFlat)` | `ambushDamage`，`game.js:526` |
 | 角斗士 | 场上已显示存活怪物恰好 1 只时 `atk × 2` | `atkOf`，`game.js:521` |
 | 必死拦截 | 普通遭遇中 `lethal` 的一击被 `blocked` 拦下；偷袭战无路可退，照常结算 | `game.js:1806`、`game.js:1758` |
+
+### 3.4.1 最终首领：大地心脏
+
+| 场次 | 首领 | 生命 | 行为 |
+| --- | --- | --- | --- |
+| 1 | 外壳 | 36 / 36 | 防御 9、不还手；玩家造成的实际伤害 100% 返还，反伤无视护盾 |
+| 2 | 触手 | 48 / 48 | 攻击 16；每次还手额外扣 8 理智，并施加 8 剧毒、8 着火 |
+| 3 | 核心 | 36 / 36 | 攻击 12；每次还手攻击 +5、回复 6 生命、扣 8 理智；第 5 次还手后发动「终焉」直接抹杀 |
+
+这不是一条总血条分成三段，而是同一格连续三场首领战：每场都是满血、独立血条，击败前一个才会出现下一个。换场当回合不还手；只有核心倒下才算通关。大地心脏不吃寂静墓园的半血复活；逐击预演会把反伤、核心回血与终焉倒计时一起算进去。
 
 ### 3.5 经济：金币来源与商店价格
 
@@ -673,10 +683,10 @@ npm run dev            # node tools/serve.mjs → http://localhost:5173（PORT �
 | **机关（hazard）** | 叠加在地板上的额外层级：石墙、火、三种图腾、墓园复活、大地之门。不替代格子内容、不改变数字语义 | 3.8 节；`HAZARD_TICK`，`game.js:64` |
 | **事件格** | 每层 1 个、藏在砖下、非威胁：消耗品商店 / 遗物商店 / 属性神龛，以及一次性搜刮的尸体 / 骸骨 / 墓碑。第一次翻开只发现，第二次点击才进入/搜刮。商店有库存，买空即熄；遗骸搜完即空 | `SHOP_KINDS` / `REMAINS_KINDS`，`EVENT_KINDS` |
 | **钥匙守卫（elite）** | 每层 1 只（第 2 层起、非 Boss 层），持钥匙；击杀只掉钥匙，**不掉遗物** | `game.js:707`；`killMob`，`game.js:1718` 附近 |
-| **龙王（boss）** | 第 10/20/30 层的首领，生成即亮、不计入数字、不偷袭；非最终层倒下后解封阶梯并给主题/遗物 | `ensureBoard`，`game.js:777`；`defeatBoss`，`game.js:2063` |
+| **首领（boss）** | 第 10/20 层为区域首领，第 30 层固定为**大地心脏**；生成即亮、不计入数字、不偷袭。第 10/20 层倒下后解封阶梯并给主题/遗物；第 30 层倒下即通关 | `ensureBoard`；`defeatBoss` |
 | **大地之门** | 全局限 1 次的回退入口，退回 5 层（避开 Boss 层），不给下楼奖励 | `useDoor`，`game.js:1841`；`doorTarget`，`game.js:973` |
 | **深度定价** | 本次新增：单价 = 基准 × `shopDepthMult(层)` × 遗物倍率，同层内不变 | `shopDepthMult`，`game.js:107` |
-| **遗物三选一** | 小 BOSS（5/15/25）与关底首领（10/20/30）留下的遗物宝箱，走上去点开才抽 3 件（可付费重置） | `offerRelics`，`game.js:2165`；`ui.js:409` |
+| **遗物三选一** | 小 BOSS（5/15/25）与关底首领（10/20）留下的遗物宝箱，走上去点开才抽 3 件（可付费重置）；第 30 层击败即通关，不再掉箱 | `offerRelics`；`ui` |
 
 ---
 

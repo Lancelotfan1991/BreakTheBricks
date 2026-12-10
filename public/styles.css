@@ -988,6 +988,7 @@ body.boss-floor .vignette{background:radial-gradient(115% 85% at 50% 42%,transpa
 .cpop-name{font-size:13px;font-weight:800}
 .cpop-drop{font-size:9px;padding:0 5px;border-radius:4px;background:rgba(255,159,58,.14);border:1px solid rgba(255,159,58,.28);color:#ffc48a;white-space:nowrap}
 .cpop-tag{font-size:9px;padding:0 4px;border-radius:4px;background:rgba(255,213,74,.16);color:var(--gold)}
+.cpop-tag.heart{background:rgba(255,59,92,.16);color:#ff8aa8}
 .cpop-x{margin-left:auto;width:18px;height:18px;border:none;background:none;color:#a99bbd;font-size:15px;line-height:1;padding:0}
 
 /* 血条：一行一个主体，名字 + 条 + 数字；数字左右两侧完全同款 */
@@ -1024,6 +1025,7 @@ body.boss-floor .vignette{background:radial-gradient(115% 85% at 50% 42%,transpa
   border:1px solid rgba(255,159,58,.28);color:#ffc48a}
 .cpop-warn{margin:7px 0 0;font-size:11px;line-height:1.3;color:#ffb0a0}
 .cpop-warn.shield{color:#9fe4ff}
+.cpop-warn.heart{color:#ff9ab5}
 .cpop-drop.burn{color:#ffb37a;border-color:rgba(255,140,60,.4);background:rgba(255,110,30,.12)}
 .cpop-drop.poison{color:#b7f08a;border-color:rgba(125,255,90,.35);background:rgba(80,180,60,.12)}
 .cpop-hprow .num .sh{display:block;font-style:normal;font-size:9px;line-height:1.15;color:#7fd6ff;margin-top:1px}

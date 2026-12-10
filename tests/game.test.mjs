@@ -860,10 +860,126 @@ test('死亡与通关状态', () => {
   w.floor = G.MAX_FLOOR; G.buildFloor(w); G.ensureBoard(w, 30);
   const boss = find(w, 'boss')[0];
   G.tapTile(w, boss.i);
-  w.player.atk = 9999; w.player.hp = w.player.maxHp;
-  const evs = G.attack(w, boss.i);
+  w.player.atk = 9999; w.player.maxHp = 9999; w.player.hp = 9999;
+  let evs = [];
+  for (let k = 0; k < 3; k++) evs = evs.concat(G.attack(w, boss.i));
   assert.ok(evs.some((e) => e.type === 'win'));
   assert.equal(w.status, 'won');
+});
+
+test('大地心脏：第 30 层第一场是满血外壳，高防、零攻、100% 反伤', () => {
+  const s = G.createRun('normal', 909);
+  s.floor = G.MAX_FLOOR; G.buildFloor(s); G.ensureBoard(s, 30);
+  const t = find(s, 'boss')[0], m = t.mob;
+  assert.equal(m.id, 'heart');
+  assert.equal(m.finalBoss, true);
+  assert.equal(m.phaseId, 'shell');
+  assert.equal(m.heartStage, 1);
+  assert.equal(m.maxHp, G.HEART.shell.hp);
+  assert.equal(m.hp, G.HEART.shell.hp);
+  // 去掉本层死亡图腾光环，单独验证心脏本体
+  m.aura = null; m.atk = G.HEART.shell.atk; m.def = G.HEART.shell.def;
+  const p = s.player;
+  Object.assign(p, { hp: 100, maxHp: 100, atk: 10, def: 0, shield: 0, sanity: 100, thorns: 0, freeKill: false });
+  const f = G.forecastOnce(p, m, 10);
+  assert.equal(f.deal, 1, '高防把 10 攻压成 1');
+  assert.equal(f.reflect, 1, '外壳 100% 反伤');
+  assert.equal(f.take, 1);
+  assert.equal(f.counters, 0, '外壳不还手');
+  m.hp = 1;
+  const g = G.forecastOnce(p, m, 999);
+  assert.equal(g.deal, 1);
+  assert.equal(g.kill, true, '这一击会杀死外壳这一场首领');
+  assert.equal(g.take, 1, '反伤按实际打掉的生命算');
+});
+
+test('大地心脏：击败外壳后触手满血接上，是第二场首领战', () => {
+  const s = G.createRun('normal', 910);
+  s.floor = G.MAX_FLOOR; G.buildFloor(s); G.ensureBoard(s, 30);
+  const t = find(s, 'boss')[0], m = t.mob, p = s.player;
+  m.aura = null; m.atk = G.HEART.shell.atk; m.def = G.HEART.shell.def;
+  m.hp = 1; m.phaseId = 'shell'; m.heartStage = 1; m.doomCharge = 0;
+  Object.assign(p, { hp: 100, maxHp: 100, atk: 10, def: 0, shield: 0, sanity: 100, thorns: 0, freeKill: false, burn: null, poison: null, defBreak: null, focus: 0 });
+  const evs = G.strike(s, t.i);
+  assert.equal(m.hp, 0, '第一场首领已倒下');
+  assert.notEqual(t.mob, m, '第二场首领是新的一场，而不是同一管血');
+  assert.equal(t.mob.phaseId, 'tentacle');
+  assert.equal(t.mob.heartStage, 2);
+  assert.equal(t.mob.hp, G.HEART.tentacle.hp, '第二场满血');
+  assert.equal(t.mob.maxHp, G.HEART.tentacle.hp);
+  assert.equal(t.mob.atk, G.HEART.tentacle.atk);
+  assert.equal(t.mob.def, G.HEART.tentacle.def);
+  assert.equal(p.hp, 99, '只吃 1 点外壳反伤');
+  assert.equal(p.sanity, 100, '换场当回合不触发触手');
+  assert.equal(p.burn, null);
+  assert.equal(p.poison, null);
+  assert.equal(s.pendingCombat, t.i, '第二场首领继续挡在面前');
+  assert.ok(evs.some((e) => e.type === 'bossNext' && e.phase === 'tentacle'));
+});
+
+test('大地心脏：触手阶段每回合扣 8 理智并施加 8 毒 / 8 火', () => {
+  const s = G.createRun('normal', 911);
+  s.floor = G.MAX_FLOOR; G.buildFloor(s); G.ensureBoard(s, 30);
+  const t = find(s, 'boss')[0], m = t.mob, p = s.player;
+  m.aura = null; m.hp = G.HEART.tentacle.hp; m.phaseId = 'tentacle'; m.heartStage = 2; m.atk = G.HEART.tentacle.atk; m.def = G.HEART.tentacle.def;
+  Object.assign(p, { hp: 100, maxHp: 100, atk: 10, def: 0, shield: 0, sanity: 100, thorns: 0, freeKill: false, burn: null, poison: null, defBreak: null, focus: 0 });
+  G.strike(s, t.i);
+  assert.equal(p.sanity, 100 - G.HEART.tentacle.sanity);
+  assert.equal(p.burn && p.burn.dmg, G.HEART.tentacle.burn);
+  assert.equal(p.poison && p.poison.dmg, G.HEART.tentacle.poison);
+  assert.equal(p.hp, 100 - 16, '触手按 16 攻还手（防御 0）');
+});
+
+test('大地心脏：核心阶段蓄势、回血，并在第五回合发动终焉抹杀', () => {
+  const s = G.createRun('normal', 912);
+  s.floor = G.MAX_FLOOR; G.buildFloor(s); G.ensureBoard(s, 30);
+  const t = find(s, 'boss')[0], m = t.mob, p = s.player;
+  m.aura = null; m.hp = G.HEART.core.hp; m.phaseId = 'core'; m.heartStage = 3; m.atk = G.HEART.core.atk; m.def = G.HEART.core.def; m.doomCharge = 0;
+  Object.assign(p, { hp: 100, maxHp: 100, atk: 1, def: 999, shield: 0, sanity: 100, thorns: 0, freeKill: false, burn: null, poison: null, defBreak: null, focus: 0 });
+  G.strike(s, t.i);
+  assert.equal(m.atk, G.HEART.core.atk + G.HEART.core.grow);
+  assert.equal(m.doomCharge, 1);
+  assert.equal(m.hp, G.HEART.core.hp, '回血不会超过这一场首领的生命上限');
+  assert.equal(p.sanity, 100 - G.HEART.core.sanity);
+  for (let k = 0; k < 3; k++) G.strike(s, t.i);
+  assert.equal(m.doomCharge, 4);
+  const f = G.forecastOnce(p, m, G.atkOf(s));
+  assert.equal(f.doomLethal, true, '第五回合的预演必须直接标红');
+  G.strike(s, t.i);
+  assert.equal(s.status, 'dead');
+  assert.equal(p.hp, 0, '终焉直接抹杀');
+});
+
+test('大地心脏：炸弹击杀外壳后，反伤按实际伤害返还，触手满血接上', () => {
+  const s = G.createRun('normal', 913);
+  s.floor = G.MAX_FLOOR; G.buildFloor(s); G.ensureBoard(s, 30);
+  const t = find(s, 'boss')[0], m = t.mob, p = s.player;
+  m.aura = null; m.hp = G.HEART.shell.hp; m.phaseId = 'shell'; m.heartStage = 1; m.atk = G.HEART.shell.atk; m.def = G.HEART.shell.def;
+  Object.assign(p, { hp: 100, maxHp: 100, atk: 10, def: 0, shield: 0, sanity: 100, bombs: 1, thorns: 0, freeKill: false });
+  grant(s, 'powderKeg'); grant(s, 'blastCharge'); grant(s, 'siegeBlast');
+  G.setMode(s, 'bomb');
+  G.tapTile(s, t.i);
+  assert.equal(p.bombs, 0);
+  assert.notEqual(t.mob, m);
+  assert.equal(t.mob.phaseId, 'tentacle');
+  assert.equal(t.mob.hp, G.HEART.tentacle.hp, '炸弹只结算当前这一场首领');
+  assert.equal(p.hp, 100 - G.HEART.shell.hp, '外壳按实际打掉的生命反伤');
+});
+
+test('大地心脏：连续击败外壳、触手、核心三场首领才通关', () => {
+  const s = G.createRun('normal', 914);
+  s.floor = G.MAX_FLOOR; G.buildFloor(s); G.ensureBoard(s, 30);
+  const t = find(s, 'boss')[0], p = s.player;
+  Object.assign(p, { hp: 9999, maxHp: 9999, atk: 9999, def: 999, shield: 0, sanity: 100, thorns: 0, freeKill: false, burn: null, poison: null });
+  t.mob.hp = 1;
+  G.strike(s, t.i);
+  assert.equal(t.mob.phaseId, 'tentacle');
+  assert.equal(t.mob.hp, G.HEART.tentacle.hp);
+  G.strike(s, t.i);
+  assert.equal(t.mob.phaseId, 'core');
+  assert.equal(t.mob.hp, G.HEART.core.hp);
+  G.strike(s, t.i);
+  assert.equal(s.status, 'won');
 });
 
 test('龙王生成即现身：亮在棋盘、不计入邻格数字、没有倒计时', () => {
@@ -1067,7 +1183,8 @@ test('区域怪物：每个区域的杂兵、精英与首领都来自本区', ()
     s.actThemes[G.actOf(bossFloor)] = region === 'base' ? null : region;
     s.floor = bossFloor; G.buildFloor(s); G.ensureBoard(s, 30);
     const boss = find(s, 'boss')[0];
-    assert.equal(boss.mob.id, R[region].boss, `${region} 的首领用错了`);
+    const wantBoss = bossFloor === G.MAX_FLOOR ? 'heart' : R[region].boss;
+    assert.equal(boss.mob.id, wantBoss, `${region} 的首领用错了`);
     assert.ok(G.RACES.includes(boss.mob.race), '首领必须有有效种族');
     for (const t of find(s, 'monster')) {
       assert.ok(R[region].ids.includes(t.mob.id), `${region} 出现外区杂兵 ${t.mob.id}`);

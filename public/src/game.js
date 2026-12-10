@@ -321,10 +321,27 @@ const MOB_SKILLS = {
 };
 export const mobSkills = (m) => (m && (m.burn || m.poison)) ? { burn: m.burn || 0, poison: m.poison || 0 } : null;
 
+// 最终首领：大地心脏。不是一条总血条，而是同一格连续三场首领战：
+// 外壳、触手、核心各自满血、各自一条血条，击败前一个才会出现下一个。
+export const HEART = {
+  order: ['shell', 'tentacle', 'core'],
+  shell: { hp: 36, atk: 0, def: 9 },
+  tentacle: { hp: 48, atk: 16, def: 2, sanity: 8, poison: 8, burn: 8 },
+  core: { hp: 36, atk: 12, def: 3, grow: 5, heal: 6, sanity: 8, doom: 5 },
+};
+
 export const RACES = ['beast', 'ooze', 'undead', 'humanoid', 'construct', 'demon', 'elemental', 'dragon'];
 export const floorName = (f) => tr('floor.' + f);
 export const mobName = (m) => tr('mob.' + m.id + '.name');
 export const mobFlavor = (m) => tr('mob.' + m.id + '.flavor');
+export const heartPhaseName = (m) => tr('mob.heart.phase.' + (m && m.phaseId ? m.phaseId : 'shell'));
+export const heartDoomLeft = (m) => Math.max(0, HEART.core.doom - ((m && m.doomCharge) || 0));
+export function mobDisplayName(m) {
+  const base = mobName(m);
+  if (!m || !m.finalBoss) return base;
+  const name = base + ' · ' + heartPhaseName(m);
+  return m.phaseId === 'core' ? name + ' · ' + tr('ui.boss.doom', { n: heartDoomLeft(m) }) : name;
+}
 export const raceName = (id) => tr('race.' + id);
 export const mobRace = (m) => (m && RACES.includes(m.race) ? raceName(m.race) : '');
 
@@ -1025,8 +1042,129 @@ export function ambushDamage(p, mob) {
   // 减免有底线：小数值下把这一口压到 0 就等于无敌
   return perHit > 0 ? Math.max(1, Math.round(perHit * mul) - p.takeFlat) : 0;
 }
+// 生成下一场心脏首领战：每一场都是满血、独立血条，只继承死亡图腾光环与奖励面值。
+function heartStageMob(base, phase) {
+  const cfg = HEART[phase];
+  const aAtk = (base.aura && base.aura.atk) || 0;
+  const aDef = (base.aura && base.aura.def) || 0;
+  return {
+    id: 'heart', icon: 'heart', race: 'elemental',
+    hp: cfg.hp, maxHp: cfg.hp, atk: cfg.atk + aAtk, def: cfg.def + aDef,
+    xp: base.xp, gold: base.gold, burn: 0, poison: 0,
+    elite: false, boss: true, mini: false, finalBoss: true,
+    phaseId: phase, heartStage: HEART.order.indexOf(phase) + 1, doomCharge: 0,
+    aura: base.aura,
+  };
+}
+
+// 击败外壳/触手后，下一场首领在同一格满血接上；只有核心倒下才算真正通关。
+function heartStageDown(s, t, out, opts = {}) {
+  const m = t.mob;
+  const nextId = HEART.order[m.heartStage || 1];
+  if (nextId) {
+    t.mob = heartStageMob(m, nextId);
+    s.pendingCombat = t.i;
+    say(s, 'log.heart.next.' + nextId, 'bad');
+    ev(out, 'bossNext', { i: t.i, phase: nextId, stage: HEART.order.indexOf(nextId) + 1 });
+    return finish(s, out);
+  }
+  const xp = killMob(s, t, out, { bomb: !!opts.bomb });
+  if (opts.bomb) say(s, 'log.bomb.kill', { mob: ref('mob.' + m.id + '.name'), xp }, 'good');
+  else if (opts.strike) say(s, 'log.kill.strike', { mob: ref('mob.' + m.id + '.name'), xp }, 'good');
+  else say(s, 'log.kill', { mob: ref('mob.' + m.id + '.name'), rounds: opts.rounds || 1, take: opts.take || 0, xp }, 'good');
+  return afterKill(s, t, out);
+}
+
+// 单次交换预演：外壳只反伤、不还手；触手/核心还手并追加阶段效果。
+function heartForecastOnce(p, m, atk) {
+  const stage = m.phaseId || 'shell';
+  const rawDeal = hitDamage(atk, m.def) + (p.eliteAtkBonus || 0);
+  const applied = Math.min(rawDeal, m.hp);
+  const kill = applied >= m.hp;
+  const reflect = stage === 'shell' ? applied : 0;
+  const perHit = stage === 'shell' || kill ? 0 : incoming(p, m);
+  let rawCounter = perHit > 0 ? Math.max(1, Math.round(perHit * p.takeMul) - p.takeFlat) : 0;
+  if (p.freeKill) rawCounter = 0;
+  let absorb = Math.min(Math.max(0, p.shield || 0), rawCounter);
+  let counterHp = rawCounter - absorb;
+  let take = reflect;
+  let lethal = false;
+  let doomLethal = false;
+  let doomAfter = m.doomCharge || 0;
+  let heal = 0;
+  let grow = 0;
+  if (reflect >= p.hp) {
+    counterHp = 0;
+    absorb = 0;
+    lethal = true;
+  } else {
+    take += counterHp;
+    if (take >= p.hp) lethal = true;
+    if (!lethal && !kill && stage === 'core') {
+      grow = HEART.core.grow;
+      heal = Math.min(HEART.core.heal, Math.max(0, m.maxHp - (m.hp - applied)));
+      doomAfter = (m.doomCharge || 0) + 1;
+      if (doomAfter >= HEART.core.doom) { doomLethal = true; lethal = true; take = p.hp; }
+    }
+  }
+  return {
+    heart: true, deal: applied, rawDeal, rounds: 1, counters: perHit > 0 ? 1 : 0,
+    take, absorb, perHit, reflect, counterHp, kill, lethal, doomLethal, doomAfter,
+    heal, grow, reviveHp: 0, phase: stage,
+    thorns: perHit > 0 && !lethal ? (p.thorns || 0) : 0,
+  };
+}
+
+// 整场预演：只预演当前这一场首领；外壳反伤、触手/核心还手、核心终焉倒计时。
+function heartForecast(p, m, atk) {
+  let stage = m.phaseId || 'shell';
+  let hp = m.hp;
+  let atkNow = m.atk;
+  let def = m.def;
+  let charge = m.doomCharge || 0;
+  let php = p.hp;
+  let shield = Math.max(0, p.shield || 0);
+  let take = 0, absorb = 0, rounds = 0, counters = 0, firstDeal = 0, perHit = 0;
+  let doomLethal = false;
+  while (hp > 0 && php > 0 && rounds < 80) {
+    rounds++;
+    const deal = hitDamage(atk, def) + (p.eliteAtkBonus || 0);
+    const applied = Math.min(deal, hp);
+    if (!firstDeal) firstDeal = applied;
+    hp -= applied;
+    if (stage === 'shell') {
+      take += applied;
+      php -= applied;
+      continue;
+    }
+    if (hp <= 0) break;
+    perHit = incoming(p, { atk: atkNow });
+    let raw = Math.max(1, Math.round(perHit * p.takeMul) - p.takeFlat);
+    if (p.freeKill) raw = 0;
+    const ab = Math.min(shield, raw);
+    shield -= ab;
+    absorb += ab;
+    const loss = raw - ab;
+    take += loss;
+    php -= loss;
+    counters++;
+    if (php <= 0) break;
+    if (stage === 'core') {
+      atkNow += HEART.core.grow;
+      hp = Math.min(m.maxHp, hp + HEART.core.heal);
+      charge++;
+      if (charge >= HEART.core.doom) { doomLethal = true; take += php; php = 0; break; }
+    }
+  }
+  return {
+    heart: true, deal: firstDeal, rounds, counters, take, absorb, lethal: php <= 0,
+    kill: hp <= 0, perHit, reviveHp: 0, doomLethal,
+  };
+}
+
 // atk 允许传入“当前有效攻击”（角斗士翻倍）；默认仍读面板，老调用不需要改。
 export function forecast(p, mob, atk = p.atk) {
+  if (mob && mob.finalBoss) return heartForecast(p, mob, atk);
   const deal = hitDamage(atk, mob.def) + (mob.elite || mob.boss || mob.mini ? (p.eliteAtkBonus || 0) : 0);
   const T = p.thorns;
   // 墓园的复活是这场战斗的第二管血：预演直接把两段生命一起算进去，
@@ -1336,6 +1474,15 @@ function makeMob(s, f, d, type) {
     def = tier;
     xp = 10; gold = 20 * tier;
   }
+  if (type === 'boss' && isFinalFloor(f)) {
+    const st = HEART.shell;
+    return {
+      id: 'heart', icon: 'heart', race: 'elemental',
+      hp: st.hp, maxHp: st.hp, atk: st.atk, def: st.def,
+      xp: 12, gold: 80, burn: 0, poison: 0, elite: false, boss: true, mini: false,
+      finalBoss: true, heartStage: 1, phaseId: 'shell', doomCharge: 0,
+    };
+  }
   const sk = MOB_SKILLS[b.id] || {};
   return { id: b.id, icon: b.icon, race: b.race, hp, maxHp: hp, atk, def, xp, gold, burn: sk.burn || 0, poison: sk.poison || 0, elite: type === 'elite', boss: type === 'boss', mini: type === 'mini' };
 }
@@ -1459,7 +1606,7 @@ export function ensureBoard(s, safeIndex) {
   // 墓园：整层怪物都带一管半血复活，Boss 与精英也不例外。
   if (p.revive) {
     for (const t of s.tiles) {
-      if (t.mob) t.mob.reviveHp = Math.max(1, Math.ceil(t.mob.maxHp * GRAVE_REVIVE_PCT));
+      if (t.mob && !t.mob.finalBoss) t.mob.reviveHp = Math.max(1, Math.ceil(t.mob.maxHp * GRAVE_REVIVE_PCT));
     }
   }
 
@@ -2302,6 +2449,21 @@ function tapInner(s, i) {
       say(s, 'log.bomb.hit', { target: ref('tile.trap') }, 'magic');
       return { out, spent: true };
     }
+    if (t.mob.finalBoss) {
+      const m = t.mob;
+      const applied = Math.min(dmg, m.hp);
+      m.hp = Math.max(0, m.hp - applied);
+      ev(out, 'mobHurt', { i, amount: applied });
+      // 外壳的反伤按炸弹实际打掉的生命返还；盾不吸反伤。
+      if (m.phaseId === 'shell' && applied > 0) {
+        say(s, 'log.heart.reflect', { n: applied }, 'bad');
+        hurt(s, applied, out, 'reflect', i, m.id);
+        if (s.status !== 'playing') return { out, spent: true };
+      }
+      if (m.hp <= 0) return { out: heartStageDown(s, t, out, { bomb: true }), spent: true };
+      say(s, 'log.bomb.wound', { mob: ref('mob.' + m.id + '.name'), dmg: applied, hp: m.hp }, 'bad');
+      return { out, spent: true };
+    }
     t.mob.hp = Math.max(0, t.mob.hp - dmg);
     ev(out, 'mobHurt', { i, amount: dmg });
     // 固定伤害：砸得死就按正常击杀结算（经验、金币、击杀类遗物），砸不死就只削血
@@ -2567,6 +2729,7 @@ function killMob(s, t, out, opts = {}) {
 
 // 单次交换的预演：只算这一刀与它这一口反击，供逐击战斗使用。
 export function forecastOnce(p, mob, atk = p.atk) {
+  if (mob && mob.finalBoss) return heartForecastOnce(p, mob, atk);
   const deal = hitDamage(atk, mob.def) + (mob.elite || mob.boss || mob.mini ? (p.eliteAtkBonus || 0) : 0);
   const reviveHp = mob.reviveHp && !mob.revived ? mob.reviveHp : 0;
   const kill = deal >= mob.hp && !reviveHp;
@@ -2592,6 +2755,68 @@ function afterKill(s, t, out) {
   return finish(s, out);
 }
 
+// 大地心脏的单次交换：击败当前这一场后，下一场满血接上；只有核心倒下才通关。
+function strikeHeart(s, i, out) {
+  const t = s.tiles[i], p = s.player, m = t.mob;
+  const f = forecastOnce(p, m, atkOf(s));
+  const forced = s.forcedCombat === i;
+  // 终焉的必杀不拦：它本来就是倒计时的一部分；其余必死一击仍按普通战斗拦下。
+  if (f.lethal && !f.doomLethal && !forced) {
+    say(s, 'log.attack.lethal', 'bad');
+    ev(out, 'blocked', { i });
+    return out;
+  }
+  s.stats.turns++;
+  ev(out, 'combat', { i, rounds: 1, take: f.take, deal: f.deal, revive: 0, heart: true });
+  const applied = Math.min(f.deal, m.hp);
+  m.hp = Math.max(0, m.hp - applied);
+  ev(out, 'mobHurt', { i, amount: applied });
+  if (f.reflect > 0) {
+    say(s, 'log.heart.reflect', { n: f.reflect }, 'bad');
+    hurt(s, f.reflect, out, 'reflect', i, m.id);
+    if (s.status !== 'playing') return out;
+  }
+  if (m.hp <= 0) return heartStageDown(s, t, out, { strike: true, take: f.take });
+  if (f.absorb > 0) {
+    p.shield = Math.max(0, (p.shield || 0) - f.absorb);
+    say(s, 'log.shield.absorb', { n: f.absorb }, 'good');
+    ev(out, 'shieldAbsorb', { amount: f.absorb });
+  }
+  if (f.counterHp > 0) {
+    hurt(s, f.counterHp, out, 'mob', i, m.id);
+    if (s.status !== 'playing') return out;
+  }
+  if (f.counters > 0) {
+    if (m.phaseId === 'tentacle') {
+      loseSanity(s, HEART.tentacle.sanity, out);
+      applyBurn(s, HEART.tentacle.burn);
+      applyPoison(s, HEART.tentacle.poison);
+      say(s, 'log.heart.tentacle', { sanity: HEART.tentacle.sanity, poison: HEART.tentacle.poison, burn: HEART.tentacle.burn }, 'bad');
+      ev(out, 'status', { id: 'heartTentacle' });
+    } else if (m.phaseId === 'core') {
+      loseSanity(s, HEART.core.sanity, out);
+      m.atk += HEART.core.grow;
+      m.hp = Math.min(m.maxHp, m.hp + f.heal);
+      m.doomCharge = f.doomAfter;
+      say(s, 'log.heart.charge', { grow: HEART.core.grow, heal: f.heal, left: heartDoomLeft(m) }, 'bad');
+      ev(out, 'bossCharge', { i, atk: m.atk, left: heartDoomLeft(m) });
+      if (f.doomLethal) {
+        say(s, 'log.heart.doom', 'bad');
+        hurt(s, p.hp, out, 'doom', i, m.id);
+        return out;
+      }
+    }
+  }
+  if (f.thorns > 0 && m.hp > 0) {
+    const dmg = Math.min(f.thorns, m.hp);
+    m.hp = Math.max(0, m.hp - dmg);
+    ev(out, 'mobHurt', { i, amount: dmg });
+    say(s, 'log.strike.thorns', { n: dmg }, 'magic');
+    if (m.hp <= 0) return heartStageDown(s, t, out, { strike: true, take: f.take });
+  }
+  return finish(s, out);
+}
+
 // 逐击结算：你砍一刀，它若还活着就还手一次；击杀不挨反击，反震跟着还手触发。
 // 整场结算仍走 attack()，供模拟与测试使用。
 export function strike(s, i) {
@@ -2602,6 +2827,7 @@ export function strike(s, i) {
   const p = s.player, m = t.mob;
   tickStatuses(s, out);
   if (s.status !== 'playing') return out;
+  if (m.finalBoss) return strikeHeart(s, i, out);
   const f = forecastOnce(p, m, atkOf(s));
   const forced = s.forcedCombat === i;
   // 普通遭遇不会被一击必死拖下水；偷袭战无路可退，只能硬吃。
@@ -2651,6 +2877,36 @@ export function strike(s, i) {
   return finish(s, out);
 }
 
+// 整场 attack() 只用于测试与模拟；逐击 UI 走 strikeHeart。这里按整场预演的胜负落终态。
+function attackHeart(s, t, out) {
+  const p = s.player, m = t.mob;
+  const f = forecast(p, m, atkOf(s));
+  const forced = s.forcedCombat === t.i;
+  s.pendingCombat = -1;
+  if (f.lethal && !forced) {
+    say(s, 'log.attack.lethal', 'bad');
+    ev(out, 'blocked', { i: t.i });
+    return out;
+  }
+  s.stats.turns++;
+  ev(out, 'combat', { i: t.i, rounds: f.rounds, take: f.take, deal: f.deal, revive: 0, heart: true });
+  if (f.lethal) {
+    hurt(s, p.hp, out, f.doomLethal ? 'doom' : 'mob', t.i, m.id);
+    return out;
+  }
+  if (f.absorb > 0) {
+    p.shield = Math.max(0, (p.shield || 0) - f.absorb);
+    say(s, 'log.shield.absorb', { n: f.absorb }, 'good');
+    ev(out, 'shieldAbsorb', { amount: f.absorb });
+  }
+  if (f.take > 0) {
+    hurt(s, f.take, out, 'mob', t.i, m.id);
+    if (s.status !== 'playing') return out;
+  }
+  m.hp = 0;
+  return heartStageDown(s, t, out, { rounds: f.rounds, take: f.take });
+}
+
 export function attack(s, i) {
   const out = [];
   if (s.status !== 'playing') return out;
@@ -2659,6 +2915,7 @@ export function attack(s, i) {
   const p = s.player;
   tickStatuses(s, out);
   if (s.status !== 'playing') return out;
+  if (t.mob.finalBoss) return attackHeart(s, t, out);
   const f = forecast(p, t.mob, atkOf(s));
   const forced = s.forcedCombat === i;
   s.pendingCombat = -1;
