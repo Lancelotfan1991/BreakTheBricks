@@ -15,7 +15,7 @@ const el = {
   hpFill: $('#hpFill'), hpText: $('#hpText'), hpBar: document.querySelector('.hud-hp'), hpCells: $('#hpCells'),
   shieldChip: $('#shieldChip'), shieldVal: $('#shieldVal'),
   dollChip: $('#dollChip'),
-  sanityBtn: $('#sanityBtn'), sanityFill: $('#sanityFill'), sanityText: $('#sanityText'), statusDock: $('#statusDock'),
+  sanityBtn: $('#sanityBtn'), sanityFill: $('#sanityFill'), sanityText: $('#sanityText'), statusChips: $('#statusChips'),
   atk: $('#atkVal'), def: $('#defVal'), gold: $('#goldVal'), lv: $('#lvNum'), ring: $('#xpRing'),
   threat: $('#threatVal'), threatChip: $('#threatChip'), keyChip: $('#keyChip'), themeChip: $('#themeChip'),
   potion: $('#potionCount'), bomb: $('#bombCount'), scroll: $('#scrollCount'), flag: $('#flagCount'),
@@ -66,8 +66,7 @@ function fitBoard() {
   const cs = getComputedStyle(el.frame);
   const pad = parseFloat(cs.paddingLeft) * 2 + parseFloat(cs.borderLeftWidth) * 2;
   const gap = 4;
-  const dockW = el.statusDock && !el.statusDock.hidden ? 34 + 12 : 0;
-  const t = Math.floor(Math.min((r.width - pad - gap * (G.COLS - 1) - dockW) / G.COLS, (r.height - pad - gap * (G.ROWS - 1)) / G.ROWS));
+  const t = Math.floor(Math.min((r.width - pad - gap * (G.COLS - 1)) / G.COLS, (r.height - pad - gap * (G.ROWS - 1)) / G.ROWS));
   const size = Math.max(26, Math.min(64, t));
   document.documentElement.style.setProperty('--tile', size + 'px');
   document.documentElement.style.setProperty('--gap', gap + 'px');
@@ -368,13 +367,13 @@ function renderHud() {
   if (p.defBreak) sts.push({ id: 'defBreak', icon: 'shield', val: p.defBreak.amount, turns: p.defBreak.turns, name: tr('ui.status.defBreak.name') });
   if (p.focus > 0) sts.push({ id: 'focus', icon: 'sparkle', val: '+1', turns: p.focus, name: tr('ui.status.focus.name') });
   if (p.antidotes > 0) sts.push({ id: 'antidote', icon: 'potion', val: p.antidotes, turns: null, name: tr('ui.status.antidote.name') });
-  const dockWasHidden = el.statusDock.hidden;
-  el.statusDock.hidden = !sts.length;
-  if (dockWasHidden !== el.statusDock.hidden) setTimeout(fitBoard, 0);
-  el.statusDock.innerHTML = sts.map((st) => {
+  el.statusChips.hidden = !sts.length;
+  const stSig = sts.map((st) => st.id + st.val + st.turns).join('|');
+  if (el.statusChips.dataset.sig !== stSig) { el.statusChips.dataset.sig = stSig; setTimeout(fitBoard, 0); }
+  el.statusChips.innerHTML = sts.map((st) => {
     const turns = st.turns == null ? '—' : st.turns;
     const aria = tr('ui.status.dock.aria', { name: st.name, value: st.val, turns });
-    return `<button class="status-ico st-${st.id}" data-status="${st.id}" aria-label="${aria}"><svg class="ic"><use href="#i-${st.icon}"/></svg><b>${st.val}</b><i>${turns}</i></button>`;
+    return `<button class="chip chip-status st-${st.id}" data-status="${st.id}" aria-label="${aria}"><svg class="ic"><use href="#i-${st.icon}"/></svg><b>${st.val}</b><em>${turns}</em></button>`;
   }).join('');
   el.shieldChip.hidden = !(p.shield > 0);
   el.shieldVal.textContent = p.shield || 0;
