@@ -16,6 +16,7 @@ const el = {
   shieldChip: $('#shieldChip'), shieldVal: $('#shieldVal'),
   dollChip: $('#dollChip'),
   sanityBtn: $('#sanityBtn'), sanityFill: $('#sanityFill'), sanityText: $('#sanityText'), statusChips: $('#statusChips'),
+  sanityFx: $('#sanityFx'),
   atk: $('#atkVal'), def: $('#defVal'), gold: $('#goldVal'), lv: $('#lvNum'), ring: $('#xpRing'),
   threat: $('#threatVal'), threatChip: $('#threatChip'), keyChip: $('#keyChip'), themeChip: $('#themeChip'),
   potion: $('#potionCount'), bomb: $('#bombCount'), scroll: $('#scrollCount'), flag: $('#flagCount'),
@@ -33,6 +34,7 @@ let difficulty = localStorage.getItem('bbr.diff') || 'normal';
 let meta = loadMeta();
 let tiles = [];
 let sheetKind = null;
+let lastSanityBand = null;
 let sheetLock = false;
 let busy = false;
 // 玩家已经确认过「这层还有东西没处理，仍然下楼」
@@ -361,6 +363,21 @@ function renderHud() {
   el.sanityBtn.classList.remove('band-silent', 'band-sway', 'band-whisper', 'band-hear');
   el.sanityBtn.classList.add('band-' + band);
   el.sanityBtn.setAttribute('aria-label', tr('ui.hud.sanity.aria', { n: sane }));
+  // 理智越低，边缘雾气逐层出现：灰雾 → 黑雾 → 血气
+  const fogG = Math.max(0, Math.min(1, (80 - sane) / 35));
+  const fogB = Math.max(0, Math.min(1, (55 - sane) / 30));
+  const fogR = Math.max(0, Math.min(1, (25 - sane) / 20));
+  if (el.sanityFx) {
+    el.sanityFx.style.setProperty('--fog-g', fogG.toFixed(2));
+    el.sanityFx.style.setProperty('--fog-b', fogB.toFixed(2));
+    el.sanityFx.style.setProperty('--fog-r', fogR.toFixed(2));
+  }
+  const detectorDown = band === 'hear';
+  el.board.classList.toggle('detector-down', detectorDown);
+  if (lastSanityBand && lastSanityBand !== band && (band === 'hear' || lastSanityBand === 'hear')) {
+    toast(tr(band === 'hear' ? 'ui.toast.detector.down' : 'ui.toast.detector.up'), band === 'hear' ? 'bad' : 'good');
+  }
+  lastSanityBand = band;
   const sts = [];
   if (p.burn) sts.push({ id: 'burn', icon: 'flame', val: p.burn.dmg, turns: p.burn.turns, name: tr('ui.status.burn.name') });
   if (p.poison) sts.push({ id: 'poison', icon: 'flask', val: p.poison.dmg, turns: p.poison.turns, name: tr('ui.status.poison.name') });
@@ -473,12 +490,14 @@ function relicNote(s, r) {
 function renderRelics() {
   const list = S.relics;
   const t = S.talent ? G.talentById(S.talent) : null;
-  el.relicBar.hidden = !list.length && !t;
-  if (!list.length && !t) { el.relicSlots.innerHTML = ''; return; }
+  el.relicBar.hidden = false;
   // 天赋占首格：它是整局的「职业」，不参与遗物池与图鉴
   const tChip = t ? `<button class="relic-chip relic-talent" data-act="bonus" style="--rc:${t.color}" aria-label="${tr('ui.talent.chip.aria', { name: G.talentName(t), desc: G.talentDesc(t) })}">
     ${svg(t.icon)}<em>${tr('ui.talent.badge')}</em></button>` : '';
-  const html = tChip + list.map((id) => {
+  const detectorOff = (Number.isFinite(S.player.sanity) ? S.player.sanity : G.SANITY_START) < G.SANITY_DESPAIR;
+  const toolChip = `<button class="relic-chip relic-tool${detectorOff ? ' is-off' : ''}" data-act="detector" aria-label="${tr(detectorOff ? 'ui.detector.aria.off' : 'ui.detector.aria')}">
+    ${svg('eye')}<em>${tr(detectorOff ? 'ui.detector.off' : 'ui.detector.badge')}</em></button>`;
+  const html = tChip + toolChip + list.map((id) => {
     const r = G.relicById(id), note = relicNote(S, r);
     return `<button class="relic-chip" data-act="codex" style="--rc:${rarityColor(r)}" aria-label="${tr('ui.relic.chip.aria', { name: G.relicName(r), desc: G.relicDesc(r) })}">
       ${svg(r.icon)}${note ? `<em>${note}</em>` : ''}</button>`;
@@ -1530,6 +1549,18 @@ function openStatusInfo(id) {
     <div class="sheet-actions"><button class="btn btn-ghost" data-sheet="close">${tr('ui.btn.close')}</button></div>`);
 }
 
+function openDetectorInfo() {
+  const p = S.player;
+  const off = (Number.isFinite(p.sanity) ? p.sanity : G.SANITY_START) < G.SANITY_DESPAIR;
+  openSheet('info', `
+    <div class="sheet-head">
+      <div><h2 class="sheet-title">${tr('ui.detector.name')}</h2><p class="sheet-sub">${tr(off ? 'ui.detector.offline' : 'ui.detector.online')}</p></div>
+      <button class="icon-btn sheet-close" data-sheet="close" aria-label="${tr('ui.btn.close')}">${svg('close')}</button>
+    </div>
+    <p class="help-p">${tr('ui.detector.desc')}</p>
+    <div class="sheet-actions"><button class="btn btn-ghost" data-sheet="close">${tr('ui.btn.close')}</button></div>`);
+}
+
 function openLore() {
   const total = G.LOG_PAGES.length;
   const owned = (id) => !!(meta.logs && meta.logs[id]);
@@ -1991,6 +2022,7 @@ document.addEventListener('click', (e) => {
     case 'codex': openCodex(); break;
     case 'lore': openLore(); break;
     case 'bonus': if (S && !S.levelChoices && !S.talentPending) openBonus(); break;
+    case 'detector': if (S) openDetectorInfo(); break;
     case 'menu': if (S && !S.talentPending) openMenu(); break;
     case 'potion': if (S && !guard()) apply(G.usePotion(S)); break;
   }
