@@ -15,7 +15,7 @@ const el = {
   hpFill: $('#hpFill'), hpText: $('#hpText'), hpBar: document.querySelector('.hud-hp'), hpCells: $('#hpCells'),
   shieldChip: $('#shieldChip'), shieldVal: $('#shieldVal'),
   dollChip: $('#dollChip'),
-  sanityChip: $('#sanityChip'), sanityVal: $('#sanityVal'), sanityState: $('#sanityState'), statusRow: $('#statusRow'),
+  sanityBtn: $('#sanityBtn'), sanityFill: $('#sanityFill'), sanityText: $('#sanityText'), statusDock: $('#statusDock'),
   atk: $('#atkVal'), def: $('#defVal'), gold: $('#goldVal'), lv: $('#lvNum'), ring: $('#xpRing'),
   threat: $('#threatVal'), threatChip: $('#threatChip'), keyChip: $('#keyChip'), themeChip: $('#themeChip'),
   potion: $('#potionCount'), bomb: $('#bombCount'), scroll: $('#scrollCount'), flag: $('#flagCount'),
@@ -66,7 +66,8 @@ function fitBoard() {
   const cs = getComputedStyle(el.frame);
   const pad = parseFloat(cs.paddingLeft) * 2 + parseFloat(cs.borderLeftWidth) * 2;
   const gap = 4;
-  const t = Math.floor(Math.min((r.width - pad - gap * (G.COLS - 1)) / G.COLS, (r.height - pad - gap * (G.ROWS - 1)) / G.ROWS));
+  const dockW = el.statusDock && !el.statusDock.hidden ? 34 + 12 : 0;
+  const t = Math.floor(Math.min((r.width - pad - gap * (G.COLS - 1) - dockW) / G.COLS, (r.height - pad - gap * (G.ROWS - 1)) / G.ROWS));
   const size = Math.max(26, Math.min(64, t));
   document.documentElement.style.setProperty('--tile', size + 'px');
   document.documentElement.style.setProperty('--gap', gap + 'px');
@@ -355,21 +356,26 @@ function renderHud() {
   el.dollChip.hidden = !S.doll;
   if (S.doll) el.dollChip.setAttribute('aria-label', tr('ui.chip.doll.aria'));
   const sane = Number.isFinite(p.sanity) ? p.sanity : G.SANITY_START;
-  const sState = G.sanityState(S);
-  el.sanityVal.textContent = sane;
-  el.sanityState.textContent = sState ? tr('ui.hud.sanity.' + sState) : '';
-  el.sanityChip.classList.toggle('is-valor', sState === 'valor');
-  el.sanityChip.classList.toggle('is-panic', sState === 'panic');
-  el.sanityChip.classList.toggle('is-despair', sState === 'despair');
-  el.sanityChip.setAttribute('aria-label', tr('ui.hud.sanity.aria', { n: sane }));
-  const tags = [];
-  if (p.burn) tags.push(tr('ui.status.burn', { turns: p.burn.turns, dmg: p.burn.dmg }));
-  if (p.poison) tags.push(tr('ui.status.poison', { turns: p.poison.turns, dmg: p.poison.dmg }));
-  if (p.defBreak) tags.push(tr('ui.status.defBreak', { n: p.defBreak.turns }));
-  if (p.focus > 0) tags.push(tr('ui.status.focus', { n: p.focus }));
-  if (p.antidotes > 0) tags.push(tr('ui.status.antidote', { n: p.antidotes }));
-  el.statusRow.hidden = !tags.length;
-  el.statusRow.innerHTML = tags.map((t) => `<span>${t}</span>`).join('');
+  const band = sane > G.SANITY_VALOR ? 'silent' : sane >= G.SANITY_PANIC ? 'sway' : sane >= G.SANITY_DESPAIR ? 'whisper' : 'hear';
+  el.sanityFill.style.width = `${Math.max(0, Math.min(100, sane / G.SANITY_MAX * 100))}%`;
+  el.sanityText.textContent = `${sane}/${G.SANITY_MAX}`;
+  el.sanityBtn.classList.remove('band-silent', 'band-sway', 'band-whisper', 'band-hear');
+  el.sanityBtn.classList.add('band-' + band);
+  el.sanityBtn.setAttribute('aria-label', tr('ui.hud.sanity.aria', { n: sane }));
+  const sts = [];
+  if (p.burn) sts.push({ id: 'burn', icon: 'flame', val: p.burn.dmg, turns: p.burn.turns, name: tr('ui.status.burn.name') });
+  if (p.poison) sts.push({ id: 'poison', icon: 'flask', val: p.poison.dmg, turns: p.poison.turns, name: tr('ui.status.poison.name') });
+  if (p.defBreak) sts.push({ id: 'defBreak', icon: 'shield', val: p.defBreak.amount, turns: p.defBreak.turns, name: tr('ui.status.defBreak.name') });
+  if (p.focus > 0) sts.push({ id: 'focus', icon: 'sparkle', val: '+1', turns: p.focus, name: tr('ui.status.focus.name') });
+  if (p.antidotes > 0) sts.push({ id: 'antidote', icon: 'potion', val: p.antidotes, turns: null, name: tr('ui.status.antidote.name') });
+  const dockWasHidden = el.statusDock.hidden;
+  el.statusDock.hidden = !sts.length;
+  if (dockWasHidden !== el.statusDock.hidden) setTimeout(fitBoard, 0);
+  el.statusDock.innerHTML = sts.map((st) => {
+    const turns = st.turns == null ? '—' : st.turns;
+    const aria = tr('ui.status.dock.aria', { name: st.name, value: st.val, turns });
+    return `<button class="status-ico st-${st.id}" data-status="${st.id}" aria-label="${aria}"><svg class="ic"><use href="#i-${st.icon}"/></svg><b>${st.val}</b><i>${turns}</i></button>`;
+  }).join('');
   el.shieldChip.hidden = !(p.shield > 0);
   el.shieldVal.textContent = p.shield || 0;
   if (p.shield > 0) el.shieldChip.setAttribute('aria-label', tr('ui.hud.shield.aria', { n: p.shield }));
@@ -1487,6 +1493,44 @@ function openBox(i) {
 }
 
 
+/* ─────────── 理智与状态详情 ─────────── */
+function openSanityInfo() {
+  const p = S.player;
+  const sane = Number.isFinite(p.sanity) ? p.sanity : G.SANITY_START;
+  const band = sane > G.SANITY_VALOR ? 'silent' : sane >= G.SANITY_PANIC ? 'sway' : sane >= G.SANITY_DESPAIR ? 'whisper' : 'hear';
+  const rows = ['silent', 'sway', 'whisper', 'hear'].map((id) => `
+    <div class="sanity-stage${id === band ? ' is-now' : ''}">
+      <div class="ss-head"><b>${tr('ui.sanity.stage.' + id + '.name')}</b><span>${tr('ui.sanity.stage.' + id + '.range')}</span></div>
+      <p>${tr('ui.sanity.stage.' + id + '.desc')}</p>
+    </div>`).join('');
+  openSheet('info', `
+    <div class="sheet-head">
+      <div><h2 class="sheet-title">${tr('ui.sanity.title')}</h2><p class="sheet-sub">${tr('ui.sanity.sub', { n: sane, max: G.SANITY_MAX })}</p></div>
+      <button class="icon-btn sheet-close" data-sheet="close" aria-label="${tr('ui.btn.close')}">${svg('close')}</button>
+    </div>
+    <div class="sanity-stages">${rows}</div>
+    <div class="sheet-actions"><button class="btn btn-ghost" data-sheet="close">${tr('ui.btn.close')}</button></div>`);
+}
+
+function openStatusInfo(id) {
+  const p = S.player;
+  const meta = {
+    burn: { name: 'ui.status.burn.name', desc: 'ui.status.burn.desc', now: p.burn && tr('ui.status.burn.now', { dmg: p.burn.dmg, turns: p.burn.turns }) },
+    poison: { name: 'ui.status.poison.name', desc: 'ui.status.poison.desc', now: p.poison && tr('ui.status.poison.now', { dmg: p.poison.dmg, turns: p.poison.turns }) },
+    defBreak: { name: 'ui.status.defBreak.name', desc: 'ui.status.defBreak.desc', now: p.defBreak && tr('ui.status.defBreak.now', { n: p.defBreak.amount, turns: p.defBreak.turns }) },
+    focus: { name: 'ui.status.focus.name', desc: 'ui.status.focus.desc', now: p.focus > 0 && tr('ui.status.focus.now', { turns: p.focus }) },
+    antidote: { name: 'ui.status.antidote.name', desc: 'ui.status.antidote.desc', now: p.antidotes > 0 && tr('ui.status.antidote.now', { n: p.antidotes }) },
+  }[id];
+  if (!meta) return;
+  openSheet('info', `
+    <div class="sheet-head">
+      <div><h2 class="sheet-title">${tr(meta.name)}</h2><p class="sheet-sub">${meta.now || tr('ui.status.none')}</p></div>
+      <button class="icon-btn sheet-close" data-sheet="close" aria-label="${tr('ui.btn.close')}">${svg('close')}</button>
+    </div>
+    <p class="help-p">${tr(meta.desc)}</p>
+    <div class="sheet-actions"><button class="btn btn-ghost" data-sheet="close">${tr('ui.btn.close')}</button></div>`);
+}
+
 function openLore() {
   const total = G.LOG_PAGES.length;
   const owned = (id) => !!(meta.logs && meta.logs[id]);
@@ -1930,6 +1974,9 @@ function syncSound() {
 document.addEventListener('click', (e) => {
   const diff = e.target.closest('[data-diff]');
   if (diff) { difficulty = diff.dataset.diff; localStorage.setItem('bbr.diff', difficulty); audio.play('ui'); renderTitle(); return; }
+  const statusBtn = e.target.closest('[data-status]');
+  if (statusBtn && S) { audio.init(); openStatusInfo(statusBtn.dataset.status); return; }
+  if (e.target.closest('#sanityBtn') && S) { audio.init(); openSanityInfo(); return; }
   const mode = e.target.closest('[data-mode]');
   if (mode && S) { audio.init(); apply(G.setMode(S, mode.dataset.mode)); return; }
   const act = e.target.closest('[data-act]');
