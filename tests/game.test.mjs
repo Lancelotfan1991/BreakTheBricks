@@ -70,8 +70,9 @@ test('每层实体数量符合规划，且阶梯/守卫/龙王存在', () => {
       const occupied = s.tiles.filter((t) => t.kind !== 'empty').length;
       assert.equal(find(s, 'wheel').length, p.wheel ? 1 : 0);
       assert.equal(find(s, 'sacrifice').length, p.sacrifice ? 1 : 0);
+      assert.equal(find(s, 'hut').length, p.hut ? 1 : 0);
       const specials = p.walls + p.totemTypes.length + (p.door ? 1 : 0) + (p.event ? 1 : 0)
-        + (p.wheel ? 1 : 0) + (p.sacrifice ? 1 : 0);
+        + (p.wheel ? 1 : 0) + (p.sacrifice ? 1 : 0) + (p.hut ? 1 : 0);
       assert.equal(occupied, p.monsters + p.traps + p.chests + p.drops + p.elite + p.boss + p.mini + p.stairs + p.altar + specials);
       assert.ok(p.monsters <= 20, `第 ${f} 层怪物数量应封顶`);
       assert.ok(p.traps <= 6, `第 ${f} 层陷阱数量应封顶`);
@@ -476,9 +477,15 @@ test('开局经济：第一层固定消耗品商店，三档难度都买得起�
       const first = s.eventSchedule.find((e) => e.floor === 1);
       assert.equal(first && first.kind, 'shopSupply', `${diff}/${seed}：第 1 层应是消耗品商店`);
 
-      G.tapTile(s, 30); // 生成棋盘
+      G.tapTile(s, 30); // 生成棋盘；零区连锁可能提前翻开商店，但绝不能自动弹窗
       const shop = find(s, 'shopSupply')[0];
-      assert.ok(shop && shop.revealed, `${diff}/${seed}：事件格应在开局就亮着`);
+      assert.ok(shop, `${diff}/${seed}：第一层应有消耗品商店`);
+      assert.equal(s.pendingEvent, -1, `${diff}/${seed}：探索过程中不能自动打开商店`);
+      if (!shop.revealed) {
+        G.tapTile(s, shop.i);
+        assert.equal(shop.revealed, true, `${diff}/${seed}：第一次点击应只翻开商店`);
+        assert.equal(s.pendingEvent, -1, `${diff}/${seed}：翻开时不能自动打开商店`);
+      }
       const id = G.EVENT_ITEMS.shopSupply.find((x) => s.player.gold >= G.shopPrice(s, x));
       assert.ok(id, `${diff}/${seed}：开局金币 ${s.player.gold} 买不起任何一件消耗品`);
       // 真的能买下来，不是只比数字
@@ -1399,16 +1406,67 @@ test('护盾药剂：购买立刻加盾，盾芯额外 +2，城垛在盾大于 0
 });
 
 
-test('隐藏事件位置：转盘与流血匣子同局不同层，且都不在 Boss 层', () => {
+test('隐藏事件位置：转盘、流血匣子与地底小屋同局不同层，且都不在 Boss 层', () => {
   for (let seed = 1; seed <= 40; seed++) {
-    const w = G.wheelFloorFor(seed), s = G.sacrificeFloorFor(seed);
+    const w = G.wheelFloorFor(seed), s = G.sacrificeFloorFor(seed), h = G.hutFloorFor(seed);
     assert.ok(w >= 6 && w <= 24 && !G.isBossFloor(w));
     assert.ok(s >= 4 && s <= 26 && !G.isBossFloor(s));
+    assert.ok(h >= 4 && h <= 24 && !G.isBossFloor(h));
     assert.notEqual(w, s);
+    assert.notEqual(h, w);
+    assert.notEqual(h, s);
   }
 });
 
-test('隐藏事件藏在砖下：翻开转盘/祭坛会直接进入对应抽屉', () => {
+test('地底小屋：本局一次，进入后给足理智、生命、药水、金币与日记', () => {
+  const seed = 150;
+  const f = G.hutFloorFor(seed);
+  const s = fresh('normal', seed);
+  s.floor = f; G.buildFloor(s); G.ensureBoard(s, 30);
+  const hut = find(s, 'hut')[0];
+  assert.ok(hut && !hut.revealed, '小屋应藏在砖下，翻开后才出现');
+  assert.equal(s.pendingHut, -1);
+  s.player.maxHp = 40; s.player.hp = 10;
+  s.player.sanity = 40;
+  s.player.potions = 0; s.player.magicPotions = 0; s.player.gold = 0;
+  s.logFound = [];
+  const evs = G.hutEnter(s, hut.i);
+  assert.equal(s.player.hp, 30, '回复 50% 上限（20 点）');
+  assert.equal(s.player.sanity, 60, '理智 +20');
+  assert.equal(s.player.potions, 1, '治疗药水 +1');
+  assert.equal(s.player.magicPotions, 1, '魔法药剂 +1');
+  assert.ok(s.player.gold >= 1 && s.player.gold <= 20, '金币 1–20');
+  assert.equal(s.logFound.length, 1, '至少给一页日记');
+  assert.equal(s.hutUsed, true);
+  assert.equal(hut.used, true);
+  assert.ok(evs.some((e) => e.type === 'hut'));
+  assert.ok(evs.some((e) => e.type === 'logPage'));
+  // 再点一次不能重复领奖
+  const gold = s.player.gold, potions = s.player.potions;
+  const again = G.hutEnter(s, hut.i);
+  assert.equal(again.length, 0);
+  assert.equal(s.player.gold, gold);
+  assert.equal(s.player.potions, potions);
+  const restored = G.deserialize(G.serialize(s));
+  assert.equal(restored.hutUsed, true);
+  assert.equal(restored.player.magicPotions, 1, '魔法药剂要能随存档保留');
+});
+
+test('解毒药剂：手动服用只清中毒，不中毒时不浪费', () => {
+  const s = fresh('normal', 151);
+  s.player.antidotes = 1;
+  s.player.poison = { turns: 5, dmg: 4 };
+  G.useAntidote(s);
+  assert.equal(s.player.antidotes, 0);
+  assert.equal(s.player.poison, null);
+  s.player.antidotes = 1;
+  G.useAntidote(s);
+  assert.equal(s.player.antidotes, 1, '没有中毒时不该消耗');
+  s.player.antidotes = 0;
+  assert.ok(G.useAntidote(s).some((e) => e.type === 'deny'));
+});
+
+test('隐藏事件藏在砖下：第一次翻开只发现，第二次点击才进入', () => {
   const s = fresh('normal', 150);
   G.ensureBoard(s, 30);
   for (const [kind, field] of [['wheel', 'pendingWheel'], ['sacrifice', 'pendingSacrifice']]) {
@@ -1416,9 +1474,14 @@ test('隐藏事件藏在砖下：翻开转盘/祭坛会直接进入对应抽屉'
     const t = s.tiles[i];
     t.kind = kind; t.revealed = false; t.used = false; t.fire = false; t.flagged = false;
     s.pendingWheel = -1; s.pendingSacrifice = -1;
-    const evs = G.tapTile(s, i);
-    assert.equal(s[field], i);
-    assert.ok(evs.some((e) => e.type === kind));
+    const first = G.tapTile(s, i);
+    assert.equal(t.revealed, true, '第一次点击应只翻开');
+    assert.equal(s[field], -1, '翻开时不能自动弹窗');
+    assert.ok(first.some((e) => e.type === 'discover'), '应给出发现反馈');
+    const second = G.tapTile(s, i);
+    assert.equal(s[field], i, '第二次点击才进入');
+    assert.ok(second.some((e) => e.type === kind));
+    G.closePending(s);
   }
 });
 
@@ -2967,29 +3030,83 @@ test('反震甲：它省的是回合数，不是每击伤害', () => {
   assert.ok(b.take < a.take, '反震减少承伤');
 });
 
-test('事件调度：每层一个，遗物商店权重更低', () => {
+test('事件调度：每层一个，商店压到少数，遗骸事件填补剩余格子', () => {
   for (const seed of [1, 7, 19, 42]) {
     const s = G.createRun('normal', seed);
     const sch = s.eventSchedule;
     assert.equal(sch.length, G.MAX_FLOOR, '每层一个事件');
     sch.forEach((e, i) => { assert.equal(e.floor, i + 1); assert.ok(G.EVENT_KINDS.includes(e.kind)); });
   }
-  const counts = { shopSupply: 0, shopRelic: 0, shrine: 0 };
-  for (let seed = 1; seed <= 40; seed++) G.createRun('normal', seed).eventSchedule.forEach((e) => counts[e.kind]++);
-  assert.ok(counts.shopRelic < counts.shopSupply && counts.shopRelic < counts.shrine, '遗物商店应明显更少');
+  const counts = {};
+  const runs = 40;
+  for (let seed = 1; seed <= runs; seed++) {
+    G.createRun('normal', seed).eventSchedule.forEach((e) => { counts[e.kind] = (counts[e.kind] || 0) + 1; });
+  }
+  for (const k of G.EVENT_KINDS) assert.ok(counts[k] > 0, `事件类型 ${k} 应能出现`);
+  const total = runs * G.MAX_FLOOR;
+  const shops = (counts.shopSupply || 0) + (counts.shopRelic || 0);
+  assert.ok(shops < total * 0.3, `商店占比应低于三成，实际 ${(shops / total * 100).toFixed(1)}%`);
+  assert.ok((counts.shopRelic || 0) < (counts.shopSupply || 0), '遗物商店应更少');
+  assert.ok((counts.corpse || 0) + (counts.bones || 0) + (counts.tomb || 0) > shops, '遗骸事件应多于商店');
 });
 
-test('事件格：出现即亮、非威胁，点开设置 pendingEvent', () => {
+test('遗骸事件：尸体 / 骸骨 / 墓碑一局一格，只能搜刮一次并产出资源或遗物', () => {
+  for (const kind of G.REMAINS_KINDS) {
+    let relic = false;
+    for (let seed = 1; seed <= 240 && !relic; seed++) {
+      const s = fresh('normal', seed);
+      const t = s.tiles[0];
+      t.kind = kind; t.revealed = true; t.used = false; t.mob = null;
+      delete t.remainsLoot;
+      s.pendingEvent = 0;
+      const before = {
+        gold: s.player.gold, potions: s.player.potions, bombs: s.player.bombs,
+        scrolls: s.player.scrolls, antidotes: s.player.antidotes,
+        shield: s.player.shield, relics: s.relics.length,
+      };
+      const evs = G.remainsSearch(s, 0);
+      assert.ok(evs.some((e) => e.type === 'remains'), `${kind} 应产生结算事件`);
+      assert.equal(t.used, true);
+      assert.equal(s.pendingEvent, -1);
+      assert.ok(t.remainsLoot && ['gold', 'item', 'shield', 'relic'].includes(t.remainsLoot.type), `${kind} 的产出类型无效`);
+      const loot = t.remainsLoot;
+      if (loot.type === 'relic') {
+        relic = true;
+        assert.ok(G.hasRelic(s, loot.relic), '遗物应真的进入背包');
+      } else if (loot.type === 'item') {
+        const key = { potion: 'potions', bomb: 'bombs', scroll: 'scrolls', antidote: 'antidotes' }[loot.id];
+        assert.equal(s.player[key], before[key] + loot.n, `${kind} 给的 ${loot.id} 没有真正进背包`);
+      } else if (loot.type === 'shield') {
+        assert.ok(s.player.shield > before.shield, '护盾应真正到账');
+      } else {
+        assert.ok(s.player.gold > before.gold, '金币应真正到账');
+      }
+      const gold = s.player.gold;
+      const potions = s.player.potions;
+      const again = G.remainsSearch(s, 0);
+      assert.equal(again.length, 0, '同一处遗骸不能重复搜刮');
+      assert.equal(s.player.gold, gold);
+      assert.equal(s.player.potions, potions);
+    }
+    assert.ok(relic, `${kind} 在 240 个种子里应至少出一次遗物`);
+  }
+});
+
+test('事件格：藏在砖下、非威胁，第一次翻开不弹窗，第二次点击才设置 pendingEvent', () => {
   const s = G.createRun('normal', 7);
   s.floor = s.eventSchedule[0].floor; G.buildFloor(s); G.ensureBoard(s, 30);
   const t = s.tiles.find((x) => G.EVENT_KINDS.includes(x.kind));
   assert.ok(t, '应落一个事件格');
-  assert.equal(t.revealed, true);
+  assert.equal(t.revealed, false);
   assert.equal(t.kind, s.plan.event);
   const want = G.neighbors(t.i).filter((j) => { const u = s.tiles[j]; return !u.revealed && ['monster', 'elite', 'trap', 'boss'].includes(u.kind); }).length;
   assert.equal(t.n, want, '事件格自身仍按隐藏威胁数读邻格');
+  const first = G.tapTile(s, t.i);
+  assert.equal(t.revealed, true, '第一次点击应只翻开');
+  assert.equal(s.pendingEvent, -1, '翻开时不能自动打开面板');
+  assert.ok(first.some((e) => e.type === 'discover'));
   G.tapTile(s, t.i);
-  assert.equal(s.pendingEvent, t.i);
+  assert.equal(s.pendingEvent, t.i, '第二次点击才打开');
   G.closePending(s);
   assert.equal(s.pendingEvent, -1);
 });
@@ -3022,7 +3139,7 @@ test('事件格自带邻格威胁数，不拆也不挡推理', () => {
     return !u.revealed && ['monster', 'elite', 'trap', 'boss'].includes(u.kind);
   }).length;
   assert.equal(t.n, want, '事件格照常读出邻格威胁数');
-  assert.equal(t.revealed, true, '事件格生成即亮');
+  assert.equal(t.revealed, false, '事件格藏在砖下');
 });
 
 test('地板消耗品：炸弹/卷轴翻开后再点一次直接进包', () => {

@@ -19,7 +19,7 @@ const el = {
   sanityFx: $('#sanityFx'),
   atk: $('#atkVal'), def: $('#defVal'), gold: $('#goldVal'), lv: $('#lvNum'), ring: $('#xpRing'),
   threat: $('#threatVal'), threatChip: $('#threatChip'), keyChip: $('#keyChip'), themeChip: $('#themeChip'),
-  potion: $('#potionCount'), bomb: $('#bombCount'), scroll: $('#scrollCount'), flag: $('#flagCount'),
+  cons: $('#actConsumables'), consLabel: $('#consLabel'), consCount: $('#consCount'), flag: $('#flagCount'),
   log: $('#logLine'), ticker: document.querySelector('.ticker'),
   scrim: $('#scrim'), sheet: $('#sheet'), sheetBody: $('#sheetBody'),
   toast: $('#toast'), combatPop: $('#combatPop'), floorCard: $('#floorCard'), fcDepth: $('#fcDepth'), fcName: $('#fcName'), fcAct: $('#fcAct'),
@@ -37,6 +37,8 @@ let sheetKind = null;
 let lastSanityBand = null;
 let sheetLock = false;
 let busy = false;
+// 行囊两段式：第一次点选，第二次确认使用；抽屉重绘时靠它保住选中项
+let consSel = null;
 // 玩家已经确认过「这层还有东西没处理，仍然下楼」
 let descendAck = false;
 let toastTimer = 0;
@@ -221,11 +223,19 @@ function tileView(t) {
     if (t.kind === 'shopSupply') { cls += ' tile-event tile-supply tile-pick'; n = t.n; inner = svg('stall') + iconNum(n); return { cls, inner, n, label }; }
     if (t.kind === 'shopRelic') { cls += ' tile-event tile-relicshop tile-pick'; n = t.n; inner = svg('relic') + iconNum(n); return { cls, inner, n, label }; }
     if (t.kind === 'shrine') { cls += ' tile-event tile-shrine tile-pick'; n = t.n; inner = svg('altar') + iconNum(n); return { cls, inner, n, label }; }
+    if (t.kind === 'corpse') { cls += ' tile-event tile-corpse tile-pick'; n = t.n; inner = svg('skull') + iconNum(n); return { cls, inner, n, label }; }
+    if (t.kind === 'bones') { cls += ' tile-event tile-bones tile-pick'; n = t.n; inner = svg('fang') + iconNum(n); return { cls, inner, n, label }; }
+    if (t.kind === 'tomb') { cls += ' tile-event tile-tomb tile-pick'; n = t.n; inner = svg('tomb') + iconNum(n); return { cls, inner, n, label }; }
     if (t.kind === 'wheel') { cls += ' tile-event tile-wheel tile-pick'; n = t.n; inner = svg('wheel') + iconNum(n); return { cls, inner, n, label }; }
     if (t.kind === 'sacrifice') { cls += ' tile-event tile-box tile-pick'; n = t.n; inner = svg('box') + iconNum(n); return { cls, inner, n, label }; }
+    if (t.kind === 'hut') { cls += ' tile-event tile-hut tile-pick'; n = t.n; inner = svg('house') + iconNum(n); return { cls, inner, n, label }; }
   }
   if (t.kind === 'wheel' && t.used) { cls += ' tile-event tile-wheel tile-used'; inner = svg('wheel'); n = t.n; return { cls, inner, n, label }; }
   if (t.kind === 'sacrifice' && t.used) { cls += ' tile-event tile-box tile-used'; inner = svg('box'); n = t.n; return { cls, inner, n, label }; }
+  if (t.kind === 'hut' && t.used) { cls += ' tile-event tile-hut tile-used'; inner = svg('house'); n = t.n; return { cls, inner, n, label }; }
+  if (t.kind === 'corpse' && t.used) { cls += ' tile-event tile-corpse tile-used'; inner = svg('skull'); n = t.n; return { cls, inner, n, label }; }
+  if (t.kind === 'bones' && t.used) { cls += ' tile-event tile-bones tile-used'; inner = svg('fang'); n = t.n; return { cls, inner, n, label }; }
+  if (t.kind === 'tomb' && t.used) { cls += ' tile-event tile-tomb tile-used'; inner = svg('tomb'); n = t.n; return { cls, inner, n, label }; }
   // 占用失效后必须和空地一样给出邻雷数，否则这些格子会成为推断雷位的信息黑洞
   n = t.n;
   cls += t.kind === 'empty' ? (n ? '' : ' tile-empty') : ' tile-dead';
@@ -426,10 +436,16 @@ function renderHud() {
     el.themeChip.setAttribute('aria-label', tr('ui.hud.theme.aria', { name: G.themeName(theme), desc: G.themeDesc(theme) }));
   }
   el.wrap.dataset.theme = theme || '';
-  el.potion.textContent = p.potions; el.bomb.textContent = p.bombs; el.scroll.textContent = p.scrolls;
-  el.potion.parentElement.classList.toggle('empty', p.potions === 0);
-  el.bomb.parentElement.classList.toggle('empty', p.bombs === 0);
-  el.scroll.parentElement.classList.toggle('empty', p.scrolls === 0);
+  // 行囊按当前投放模式切换外观：没有独立的炸弹/卷轴按钮，状态必须由这一格承担
+  const totalCons = p.potions + p.bombs + p.scrolls + (p.antidotes || 0) + (p.magicPotions || 0);
+  const consMode = S.mode === 'bomb' || S.mode === 'scroll' ? S.mode : '';
+  const consN = consMode === 'bomb' ? p.bombs : consMode === 'scroll' ? p.scrolls : totalCons;
+  el.cons.querySelector('use').setAttribute('href', '#i-' + (consMode || 'bag'));
+  el.consLabel.textContent = tr(consMode === 'bomb' ? 'ui.act.bomb' : consMode === 'scroll' ? 'ui.act.scroll' : 'ui.act.consumables');
+  el.consCount.textContent = consN;
+  el.cons.classList.toggle('is-on', !!consMode);
+  el.cons.classList.toggle('empty', consN === 0);
+  el.cons.setAttribute('aria-label', tr('ui.cons.aria', { n: totalCons }));
   // 标记按钮右上角＝还能插几面旗，和卷轴/炸弹/药水的角标同一套语言
   const flagLeft = Math.max(0, cap - S.flags);
   el.flag.textContent = flagLeft;
@@ -739,9 +755,9 @@ function tileCenter(i) { return fx.center(tiles[i]); }
 
 // 拾取物 → 背包落点：图标飞过去，落位时计数弹一下，玩家才看得清东西进了哪一格
 const FLY = {
-  potion: { icon: 'potion', sel: '.act-potion', cls: 'heal', color: '#7dff5a' },
-  bomb: { icon: 'bomb', sel: '[data-mode="bomb"]', cls: 'crit', color: '#ffab2e' },
-  scroll: { icon: 'scroll', sel: '[data-mode="scroll"]', cls: 'cyan', color: '#3fe0ff' },
+  potion: { icon: 'potion', sel: '.act-consumables', cls: 'heal', color: '#7dff5a' },
+  bomb: { icon: 'bomb', sel: '.act-consumables', cls: 'crit', color: '#ffab2e' },
+  scroll: { icon: 'scroll', sel: '.act-consumables', cls: 'cyan', color: '#3fe0ff' },
   weapon: { icon: 'sword', sel: '.chip-atk', cls: 'crit', color: '#ffab2e' },
   armor: { icon: 'shield', sel: '.chip-def', cls: 'cyan', color: '#3fe0ff' },
   gold: { icon: 'coin', sel: '.chip-gold', cls: 'gold', color: '#ffd54a' },
@@ -1050,6 +1066,7 @@ function openDrawers() {
   if (S.pendingDoor >= 0) { openDoor(S.pendingDoor); return true; }
   if (S.pendingWheel >= 0) { openWheel(S.pendingWheel); return true; }
   if (S.pendingSacrifice >= 0) { openBox(S.pendingSacrifice); return true; }
+  if (S.pendingHut >= 0) { openHut(S.pendingHut); return true; }
   if (S.pendingEvent >= 0) { openEvent(S.pendingEvent); return true; }
   if (S.themeChoices) { openTheme(); return true; }
   return false;
@@ -1359,6 +1376,7 @@ function openTheme() {
 function openEvent(i) {
   const t = S.tiles[i], p = S.player;
   const kind = t.kind;
+  if (G.REMAINS_KINDS.includes(kind)) { openRemains(i); return; }
   let rows, sub;
   // 有没有「还能买」的货：买到买不起时要把原因说清楚，否则整页灰色像是商店坏了。
   let anyForSale = false, anyAffordable = false;
@@ -1433,6 +1451,55 @@ function openEvent(i) {
   audio.play('altar');
 }
 
+
+function remainsLootView(loot) {
+  if (!loot) return `<p class="help-p">${tr('ui.remains.empty')}</p>`;
+  let icon = 'relic';
+  let text = '';
+  if (loot.type === 'gold') {
+    icon = 'coin';
+    text = tr('ui.remains.loot.gold', { n: loot.n });
+  } else if (loot.type === 'shield') {
+    icon = 'shield';
+    text = tr('ui.remains.loot.shield', { n: loot.n });
+  } else if (loot.type === 'item') {
+    const it = G.SHOP.find((x) => x.id === loot.id);
+    icon = it ? it.icon : 'potion';
+    text = tr('ui.remains.loot.item', { name: it ? G.shopName(it) : loot.id, n: loot.n });
+  } else {
+    const r = G.relicById(loot.relic);
+    icon = r ? r.icon : 'relic';
+    text = tr('ui.remains.loot.relic', { name: r ? G.relicName(r) : loot.relic });
+  }
+  return `<div class="hut-list"><div class="hut-item">
+    <span class="opt-ic">${svg(icon)}</span>
+    <span class="opt-tx"><b>${text}</b></span>
+  </div></div>`;
+}
+
+function openRemains(i) {
+  const t = S.tiles[i];
+  if (!t) return;
+  const kind = t.kind;
+  const used = t.used;
+  const body = used
+    ? `${t.remainsLoot ? `<p class="help-p">${tr('ui.remains.result')}</p>` : ''}
+       ${remainsLootView(t.remainsLoot)}
+       <div class="sheet-actions"><button class="btn btn-primary btn-lg" data-sheet="close">${tr('ui.remains.close')}</button></div>`
+    : `<p class="help-p">${tr('ui.event.' + kind + '.desc')}</p>
+       <p class="shop-hint">${tr('ui.remains.hint')}</p>
+       <div class="sheet-actions">
+         <button class="btn btn-primary btn-lg" data-sheet="remainsSearch" data-i="${i}">${svg('hand')}<span>${tr('ui.remains.act.' + kind)}</span></button>
+         <button class="btn btn-ghost" data-sheet="skip">${tr('ui.event.leave')}</button>
+       </div>`;
+  openSheet('remains', `
+    <div class="sheet-head">
+      <div><h2 class="sheet-title">${tr('event.' + kind + '.name')}</h2><p class="sheet-sub">${tr(used ? 'ui.remains.done' : 'ui.event.' + kind + '.sub')}</p></div>
+      <button class="icon-btn sheet-close" data-sheet="${used ? 'close' : 'skip'}" aria-label="${tr('ui.btn.close')}">${svg('close')}</button>
+    </div>
+    ${body}`);
+  audio.play('altar');
+}
 
 /* ─────────── 隐藏事件：命运转盘 / 流血的匣子 ─────────── */
 const WHEEL_COLORS = ['#ffab2e', '#7dff5a', '#3fe0ff', '#ff4fd8', '#ffd54a', '#c9a3ff', '#ff3b5c', '#8fd8ff', '#8d7ba3'];
@@ -1565,6 +1632,118 @@ function openDetectorInfo() {
     </div>
     <p class="help-p">${tr('ui.detector.desc')}</p>
     <div class="sheet-actions"><button class="btn btn-ghost" data-sheet="close">${tr('ui.btn.close')}</button></div>`);
+}
+
+function openHut(i, result) {
+  const t = S.tiles[i];
+  if (!t) return;
+  const head = (title, sub) => `
+    <div class="sheet-head">
+      <div><h2 class="sheet-title">${title}</h2><p class="sheet-sub">${sub}</p></div>
+      <button class="icon-btn sheet-close" data-sheet="close" aria-label="${tr('ui.btn.close')}">${svg('close')}</button>
+    </div>`;
+  if (result) {
+    const page = result.page
+      ? tr('ui.hut.reward.page', { title: tr('log.' + result.page + '.title') })
+      : tr('ui.hut.reward.nopage');
+    openSheet('hut', `${head(tr('ui.hut.title'), tr('ui.hut.done'))}
+      <div class="statline">${result.hp > 0 ? tr('ui.hut.got', { hp: result.hp, gold: result.gold }) : tr('ui.hut.got.full', { gold: result.gold })}</div>
+      <div class="hut-list">
+        <div class="hut-item"><span class="opt-ic">${svg('book')}</span><span class="opt-tx"><b>${page}</b></span></div>
+      </div>
+      <div class="sheet-actions"><button class="btn btn-primary btn-lg" data-sheet="close">${tr('ui.btn.close')}</button></div>`);
+    audio.play('altar');
+    return;
+  }
+  if (t.used) {
+    openSheet('hut', `${head(tr('ui.hut.title'), tr('tile.hut.used'))}
+      <p class="help-p">${tr('ui.hut.done')}</p>
+      <div class="sheet-actions"><button class="btn btn-ghost" data-sheet="close">${tr('ui.btn.close')}</button></div>`);
+    return;
+  }
+  const rewards = [
+    ['eye', 'ui.hut.reward.sanity'],
+    ['heart', 'ui.hut.reward.hp'],
+    ['potion', 'ui.hut.reward.potion'],
+    ['flask', 'ui.hut.reward.magic'],
+    ['coin', 'ui.hut.reward.gold'],
+    ['book', 'ui.hut.reward.page'],
+  ];
+  const rows = rewards.map(([ic, key]) => `<div class="hut-item">
+    <span class="opt-ic">${svg(ic)}</span>
+    <span class="opt-tx"><b>${key === 'ui.hut.reward.gold' ? tr(key, { n: '1–20' }) : key === 'ui.hut.reward.page' ? tr('ui.hut.reward.page.unknown') : tr(key)}</b></span>
+  </div>`).join('');
+  openSheet('hut', `${head(tr('ui.hut.title'), tr('ui.hut.sub'))}
+    <p class="help-p">${tr('ui.hut.desc')}</p>
+    <div class="hut-list">${rows}</div>
+    <div class="sheet-actions"><button class="btn btn-primary btn-lg" data-sheet="hutEnter" data-i="${i}">${svg('house')}<span>${tr('ui.hut.enter')}</span></button></div>`);
+  audio.play('altar');
+}
+
+function openConsumables(keep = false) {
+  if (!S) return;
+  if (!keep) consSel = null;
+  const p = S.player;
+  const magic = p.magicPotions || 0;
+  const total = p.potions + p.bombs + p.scrolls + (p.antidotes || 0) + magic;
+  const defs = [
+    { id: 'potion', icon: 'potion', n: p.potions, name: tr('shop.potion.name'), desc: tr('shop.potion.desc') },
+    { id: 'bomb', icon: 'bomb', n: p.bombs, name: tr('shop.bomb.name'), desc: G.shopDesc({ id: 'bomb' }, S) },
+    { id: 'scroll', icon: 'scroll', n: p.scrolls, name: tr('shop.scroll.name'), desc: tr('shop.scroll.desc') },
+    ...(p.antidotes > 0 ? [{ id: 'antidote', icon: 'flask', n: p.antidotes, name: tr('shop.antidote.name'), desc: tr('shop.antidote.desc') }] : []),
+    ...(magic > 0 ? [{ id: 'magic', icon: 'flask', n: magic, name: tr('ui.cons.magic.name'), desc: tr('ui.cons.magic.desc') }] : []),
+  ];
+  const rows = defs.map((it) => {
+    const sel = consSel === it.id;
+    const n = it.n;
+    const hint = it.id === 'potion' && p.hp >= p.maxHp ? tr('ui.cons.hint.full')
+      : it.id === 'antidote' && !p.poison ? tr('ui.cons.hint.nopoison')
+        : it.id === 'magic' ? tr('ui.cons.hint.magic')
+          : it.id === 'bomb' ? tr('ui.cons.hint.bomb')
+            : it.id === 'scroll' ? tr('ui.cons.hint.scroll') : tr('ui.cons.hint');
+    return `<button class="opt cons-row${sel ? ' is-sel' : ''}" data-sheet="${sel ? 'consUse' : 'consSelect'}" data-id="${it.id}" ${n > 0 ? '' : 'disabled'}>
+      <span class="opt-ic">${svg(it.icon)}</span>
+      <span class="opt-tx"><b>${it.name}</b><span class="${sel ? 'opt-note' : ''}">${sel ? hint : it.desc}</span></span>
+      <span class="opt-stock">${n}</span>
+    </button>`;
+  }).join('');
+  openSheet('consumables', `
+    <div class="sheet-head">
+      <div><h2 class="sheet-title">${tr('ui.cons.title')}</h2><p class="sheet-sub">${tr('ui.cons.sub')} · ${tr('ui.cons.count', { n: total })}</p></div>
+      <button class="icon-btn sheet-close" data-sheet="close" aria-label="${tr('ui.btn.close')}">${svg('close')}</button>
+    </div>
+    <div class="cons-list">${rows}</div>
+    <div class="sheet-actions"><button class="btn btn-ghost" data-sheet="close">${tr('ui.cons.close')}</button></div>`);
+}
+
+function useConsumable(id) {
+  if (!S) return;
+  const p = S.player;
+  if (id === 'potion') {
+    if (p.potions <= 0) { audio.play('deny'); toast(tr('log.no.potion'), 'bad'); return; }
+    if (p.hp >= p.maxHp) { audio.play('deny'); toast(tr('ui.cons.hint.full'), 'bad'); return; }
+    const evs = G.usePotion(S);
+    consume(evs); render(); saveRun();
+    consSel = null;
+    openConsumables(true);
+    return;
+  }
+  if (id === 'antidote') {
+    if (p.antidotes <= 0) { audio.play('deny'); toast(tr('log.no.antidote'), 'bad'); return; }
+    if (!p.poison) { audio.play('deny'); toast(tr('log.antidote.none'), 'bad'); return; }
+    const evs = G.useAntidote(S);
+    consume(evs); render(); saveRun();
+    consSel = null;
+    openConsumables(true);
+    return;
+  }
+  if (id === 'magic') { audio.play('deny'); toast(tr('log.cons.magic.none'), 'bad'); return; }
+  if (id === 'bomb' || id === 'scroll') {
+    if ((id === 'bomb' ? p.bombs : p.scrolls) <= 0) { audio.play('deny'); toast(tr(id === 'bomb' ? 'log.no.bomb' : 'log.no.scroll'), 'bad'); return; }
+    closeSheet();
+    if (S.mode !== id) apply(G.setMode(S, id));
+    toast(tr(id === 'bomb' ? 'log.cons.bomb.ready' : 'log.cons.scroll.ready'), 'good');
+  }
 }
 
 function openLore() {
@@ -2032,7 +2211,7 @@ document.addEventListener('click', (e) => {
     case 'bonus': if (S && !S.levelChoices && !S.talentPending) openBonus(); break;
     case 'detector': if (S) openDetectorInfo(); break;
     case 'menu': if (S && !S.talentPending) openMenu(); break;
-    case 'potion': if (S && !guard()) apply(G.usePotion(S)); break;
+    case 'consumables': if (S && !guard()) openConsumables(); break;
   }
 });
 
@@ -2074,6 +2253,22 @@ function onActionClick(e) {
   switch (k) {
     case 'close': closeSheet(); break;
     case 'skip': G.closePending(S); saveRun(); closeSheet(); break;
+    case 'hutEnter': {
+      const i = +b.dataset.i;
+      const evs = G.hutEnter(S, i);
+      consume(evs); render(); saveRun();
+      openHut(i, evs.find((e) => e.type === 'hut'));
+      break;
+    }
+    case 'consSelect': { consSel = b.dataset.id; openConsumables(true); break; }
+    case 'consUse': { useConsumable(b.dataset.id); break; }
+    case 'remainsSearch': {
+      const i = +b.dataset.i;
+      const evs = G.remainsSearch(S, i);
+      consume(evs); render(); saveRun();
+      openRemains(i);
+      break;
+    }
     case 'attack': {
       if (attackHoldUsed) { attackHoldUsed = false; break; }
       const i = +b.dataset.i;

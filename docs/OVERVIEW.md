@@ -33,7 +33,7 @@
 | 形态 | 纯静态 PWA（`public/manifest.webmanifest`、`public/sw.js`）+ Capacitor 安卓壳（`capacitor.config.json`，`appId: com.lancelotfan.breakthebrick`） |
 | 部署 | Cloudflare Pages：`wrangler.toml`（`pages_build_output_dir = "public"`），`npm run deploy` = `wrangler pages deploy public --project-name=break-the-brick` |
 | 代码量 | `game.js` ≈ 2326 行（纯逻辑）、`ui.js` ≈ 1738 行（DOM）、`zh-CN.js` ≈ 892 行文案、`styles.css` ≈ 853 行、`index.html` ≈ 180 行 |
-| 内容量 | 30 层 · 3 区域 · 3 主题 · 40 种怪（28 杂兵 + 4 守卫 + 4 小 BOSS + 4 首领）· 65 件遗物 · 4 个天赋 · 9 种商店条目 · 3 类事件格 · 2 个隐藏事件 · 5 类地城机关 |
+| 内容量 | 30 层 · 3 区域 · 3 主题 · 40 种怪（28 杂兵 + 4 守卫 + 4 小 BOSS + 4 首领）· 65 件遗物 · 4 个天赋 · 9 种商店条目 · 6 类事件格（3 商店 + 3 遗骸）· 3 个隐藏事件 · 5 类地城机关 |
 | 测试 | 200 条 `node:test` 用例（`game.test.mjs` 175、`machines.test.mjs` 18、`i18n.test.mjs` 7），当前全绿 |
 | 存档 | `localStorage`：`bbr.run`（当前局）、`bbr.meta`（跨局战绩/勋章）、`bbr.seen`（首局引导看过没）、`bbr.diff`（上次难度）、`bbr.audio`（音效开关，`audio.js:2`） |
 | 依赖 | 运行时零依赖；只有 Capacitor 相关（`@capacitor/core`、`@capacitor/android`、`@capacitor/haptics` + CLI `@capacitor/cli`） |
@@ -54,7 +54,7 @@
 | ④ 数字推理 | — | 每个格子的 `n` = **周围 8 格内尚未探明的威胁数**，探明或清除后数字会变小（`hiddenThreatCount`） | `game.js:508` |
 | ⑤ 插旗 / 识破 | 标记模式、长按 420ms、右键、键盘 `f` | 旗子标记已确认的威胁，占旗子预算；所有安全格翻开即自动「完全识破」 | `ui.js:92`、`game.js:1422`、`game.js:1068` |
 | ⑥ 战斗 | 点到怪物（偷袭，强制战）或点已探明的怪物（可选战） | 逐击：点一次＝你砍一刀＋它还手一次；战斗气泡贴着怪物格弹出，双方血条用浅色段直接预演这一击的掉血（无需长按） | `game.js:1758`、`ui.js:1073` |
-| ⑦ 事件 / 商店 / 祭坛 | 点开对应格 | 每层 1 个事件格（供给铺 / 遗物铺 / 神龛）、每层 1 座祭坛（第 2 层起） | `game.js:1904`、`game.js:1956` |
+| ⑦ 事件 / 商店 / 祭坛 | 点开对应格 | 每层 1 个事件格（供给铺 / 遗物铺 / 神龛 / 尸体 / 骸骨 / 墓碑）、每层 1 座祭坛（第 2 层起） | `game.js:1904`、`game.js:1956` |
 | ⑧ 找阶梯 + 钥匙 | 击杀钥匙守卫 | 非 Boss 层必须持钥匙才能下楼（第 1 层免钥匙）；Boss 层必须击杀龙王 | `game.js:1990` |
 | ⑨ 下层 | 点阶梯格 | 结算金币/回血/遗物钩子 → 换区时先选主题 → `floor++` 并 `buildFloor` | `game.js:1997` |
 | ⑩ 通关 | 第 30 层龙王倒下 | `status = 'won'`，写 meta 战绩与职业勋章 | `game.js:2063`、`game.js:2096` |
@@ -88,7 +88,7 @@
 | 地板补给 | `max(2, round((1.8+0.1×f) × loot))` 格，**第一格固定药水**，其余药水:炸弹:卷轴 = 2:1:1 | `game.js`，`planFloor` / `ensureBoard` |
 | 钥匙守卫 | 第 2 层起、非 Boss 层各 1 | `game.js:707` |
 | 祭坛 | 第 2 层起各 1 | `game.js:708` |
-| 事件格 | 每层 1（类型按权重随机，第 1 层固定供给铺） | `game.js:677` `planEvents` |
+| 事件格 | 每层 1（类型按权重随机，第 1 层固定供给铺；商店压到约 24%） | `planEvents`，`EVENT_ROLL` |
 | 石墙 | **暂时下线**：`RULES.walls = false`，`planFloor` 里 `walls` 恒为 0（机制代码与测试保留，改回 `true` 即恢复） | `game.js:80`–`86`、`planFloor` |
 | 火场 | 仅 `inferno` 非 Boss 层：`INFERNO_FIRE_PATCHES[区内深度-1]` 片 | `game.js:701` |
 | 图腾 | 仅 `totem`：非 Boss 层按「魔法→死亡→召唤」轮换，Boss 层三座齐上 | `game.js:702` |
@@ -113,13 +113,16 @@
 | 命运转盘 | 每局一层藏一只转盘（`wheelFloorFor`，6–24 非 Boss 层），翻开后转动。9 个扇区：金币 25 / 炸弹 3 / 药水 3 / 卷轴 2 / 普通遗物 / 史诗遗物 / 厄运人偶 / 双普通遗物 / 护盾 3 | `WHEEL_OUTCOMES`、`spinWheel`；UI `openWheel` |
 | 厄运人偶 | 攻击 −1、防御 −1、生命上限 −2；之后每层怪物 +1 | `s.doll`；`planFloor` |
 | 流血的匣子 | 每局一处（4–26 非 Boss 层）。分段伸手：5 / 10 / 15 / 20 生命依次换普通 / 稀有 / 史诗 / 史诗+25 金，收手后匣子消失、不能返回；攻击 ≥30 可砸开，转为无法回避的精英战 | `BOX_STAGES`、`BOX_BREAK_ATK`、`boxChoose` |
+| 地底小屋 | 每局一处（4–24 非 Boss 层，与转盘、匣子错层），藏在砖下，翻开后再点一次进入。进入后一次性结算：理智 +20、回复 50% 生命上限、治疗药水 +1、魔法药剂 +1（暂为空物品）、金币 1–20、一页未收集日记；每局只能进一次 | `hutFloorFor`、`hutEnter`；UI `openHut` |
 | 抢劫 | 遗物商店里连续点 10 次买不起的货 → 店主掀柜台：无法回避的精英战；胜利后拿走剩余全部遗物，且本局不再生成遗物商店 | `buyRelicOffer` 的 `t.deny`、`robShop`、`s.shopRobbed` |
 | 临时护盾 | 先于生命承受战斗伤害（陷阱/火/图腾不吸盾），每进入新层清空，上限 6。护盾药剂 +3（盾芯 +2）、守夜灯每层 +2；城垛在盾 > 0 时攻击 +1 | `SHIELD_CAP`、`gainShield`、`wardLantern` / `shieldCore` / `bastion` |
 | 理智 | 0–100，开局 100。潜入新层 −1、偷袭 −2、战斗挨打 −1；完美识破 +5。>80 英勇（攻 +1），<60 恐慌（攻 −1），<20 绝望（攻防都再降，与破防叠加） | `SANITY_*`、`loseSanity` / `gainSanity` |
 | 状态 | 着火/剧毒来自怪物技能值（例如着火 3、剧毒 6）：着火每回合按技能值灼伤并衰减、可被护盾吸收；剧毒每回合按技能值扣血、无视护盾、持续 10 回合；破防降防；专注完美识破后攻击 +1；解毒药剂可清毒 | `applyBurn` / `applyPoison` / `applyDefBreak` / `tickStatuses` |
 | 解毒药剂 | 商店/补给事件出售；中毒时立即清除，否则收进背包，下次中毒自动使用 | `SHOP.antidote`、`applyPoison` |
 
-存档：以上字段都有默认值，旧档可继续（`deserialize` 里补齐 `pendingWheel` / `pendingSacrifice` / `shield` / `doll` / `box` / `sanity` / `burn` / `poison` / `defBreak` / `focus` / `antidotes` / `shopRobbed`）。
+存档：以上字段都有默认值，旧档可继续（`deserialize` 里补齐 `pendingWheel` / `pendingSacrifice` / `pendingHut` / `hutUsed` / `shield` / `doll` / `box` / `sanity` / `burn` / `poison` / `defBreak` / `focus` / `antidotes` / `magicPotions` / `shopRobbed`）。
+
+**行囊**：底部动作条只保留「探索 / 标记 / 行囊」三格。行囊打开消耗品列表；第一次点选、第二次点同一件使用。炸弹与卷轴第二次点击后进入投放模式（按钮随即显示对应图标与数量），再点棋盘目标。魔法药剂目前只计数、不生效。
 
 ---
 
@@ -297,19 +300,24 @@ gold = round((2 + 1×f) × loot)
 | 图腾轮换 | `TOTEM_CYCLE` | `magic → death → summon` | `game.js:95` | 区内非 Boss 层轮换；Boss 层三座齐上 |
 | 墓园复活 | `GRAVE_REVIVE_PCT` | 0.5 | `game.js:96` | 整层怪物倒下后以最大生命 50% 站起来一次；预演已把第二管血算进回合与承伤 |
 | 大地之门 | `DOOR_MIN_FLOOR` / `DOOR_BACK` | 11 / 5 | `game.js:97`–`98` | 全局限 1 次，退回 5 层（避开 Boss 层）；不给下楼奖励 |
-| 事件格 | `EVENT_KINDS` / `EVENT_ITEMS` / `EVENT_STOCK` | 见 3.9 | `game.js:67`–`78` | 出现即亮、非威胁、不计数字；库存随层刷新 |
+| 事件格 | `EVENT_KINDS` / `SHOP_KINDS` / `REMAINS_KINDS` / `REMAINS_LOOT` | 见 3.9 | `game.js` 顶部常量 | 藏在砖下、非威胁、不计数字；第一次翻开只发现，第二次点击才进入/搜刮 |
 
 时钟实现：`tickHazards`（`game.js:982`）→ `pulseMagicTotems`（`game.js:992`）→ `pulseSummonTotems`（`game.js:1016`）→ `spreadFire`（`game.js:1039`）。
 
 ### 3.9 事件格与库存（`EVENT_STOCK`，`game.js:75`）
 
-| 事件 kind | 招牌 | 出售 | 库存 | 出现权重 |
+| 事件 kind | 招牌 | 内容 | 库存 / 次数 | 基础权重 |
 | --- | --- | --- | --- | --- |
-| `shopSupply` | 消耗品商店 | `potion` / `scroll` / `bomb` | 各 2 | `r < 0.4` |
-| `shopRelic` | 遗物商店 | 3 件未拥有的遗物（生成时按当层权重掷定，购买前可见品级与价格） | 3 | `r ≥ 0.8` |
-| `shrine` | 属性神龛 | `whet` / `plate` / `elixir` / `pouch`（永久属性） | 各 1 | `0.4 ≤ r < 0.8` |
+| `shopSupply` | 消耗品商店 | `potion` / `scroll` / `bomb` / `shield` / `antidote` | 各 2 | 10% |
+| `shopRelic` | 遗物商店 | 3 件未拥有的遗物（生成时按当层权重掷定，购买前可见品级与价格） | 3 | 6% |
+| `shrine` | 属性神龛 | `whet` / `plate` / `elixir` / `pouch`（永久属性） | 各 1 | 29% |
+| `corpse` | 尸体 | 金币 / 药水 / 炸弹 / 卷轴 / 解毒剂 / 普通遗物 | 每处搜刮 1 次 | 20% |
+| `bones` | 骸骨 | 金币 / 炸弹 / 卷轴 / 护盾 / 普通遗物 | 每处翻找 1 次 | 18% |
+| `tomb` | 简陋的墓碑 | 金币 / 药水 / 护盾 / 卷轴 / 普通或稀有遗物 | 每处祭拜 1 次 | 17% |
 
-第 1 层固定为 `shopSupply`（`planEvents`，`game.js:677`），保证开局买得起一件（该层单价 20）。
+第 1 层固定为 `shopSupply`（`planEvents`），保证开局买得起一件（该层单价 20）。两个修正仍保留：每个区至少一家遗物商店，同一类不连发三次。200 个种子的实际分布里，两家商店合计约 **24%** 的事件格（改动前为 60%）。
+
+遗骸产出来自 `REMAINS_LOOT`：每次只结算一件，掉率合计 100%。金币数量、补给数量与遗物品级都在表里写死；遗物池为空时自动折成 10 金币。
 
 ### 3.10 天赋（`TALENTS`，`game.js:285`）
 
@@ -330,7 +338,7 @@ gold = round((2 + 1×f) × loot)
 
 | 文件 | 负责什么 | 不要在这里改什么 | 想加东西该动哪里 |
 | --- | --- | --- | --- |
-| `public/index.html` | 页面骨架：`<defs>` 里 **51 个 SVG symbol**（`index.html:17`–`69`）、标题屏 `#screen-title`、游戏屏 `#screen-game`（顶栏/英雄面板/遗物条/龙王血条/棋盘/日志条/动作条）、`#scrim` `#sheet` `#floorCard` `#toast` `#flash` | 不要写业务数值；不要在 HTML 里写会变的文案（静态骨架用 `data-i18n`，动态内容一律 JS 生成） | 新增图标 → 加 `<symbol id="i-xxx">`；新增常驻区域 → 加结构 + `ui.js` 的 `el` 映射 + `styles.css` |
+| `public/index.html` | 页面骨架：`<defs>` 里 **59 个 SVG symbol**（`index.html:18`–`76`）、标题屏 `#screen-title`、游戏屏 `#screen-game`（顶栏/英雄面板/遗物条/龙王血条/棋盘/日志条/动作条）、`#scrim` `#sheet` `#floorCard` `#toast` `#flash` | 不要写业务数值；不要在 HTML 里写会变的文案（静态骨架用 `data-i18n`，动态内容一律 JS 生成） | 新增图标 → 加 `<symbol id="i-xxx">`；新增常驻区域 → 加结构 + `ui.js` 的 `el` 映射 + `styles.css` |
 | `public/styles.css` | 全部样式：CSS 变量（`styles.css:5`–`19`）、布局骨架、棋盘/砖格、抽屉、战斗面板、5 组响应式断点 | 不要写死像素去对抗 `--tile`（棋盘尺寸由 JS 计算）；不要在这里加游戏逻辑 | 改视觉 → 变量区；改布局 → 对应区块 + 断点；新组件 → 追加到语义分区 |
 | `public/src/main.js` | 单行入口：`import './ui.js';` | 不要塞逻辑 | — |
 | `public/src/game.js` | **纯逻辑层**：常量、生成、战斗、经济、存档序列化。无 DOM、无 `window` | 不要 `document.`/`localStorage`/`setTimeout`；**不要产出面向玩家的字串**（只产 key 与参数） | 几乎所有规则/数值改动 |
@@ -409,9 +417,11 @@ gold = round((2 + 1×f) × loot)
 
 ### 5.4 新增一种事件 / 商店
 
+商店类事件走 `SHOP_KINDS`、`EVENT_ITEMS`、`EVENT_STOCK` 与购买流程；一次性遗骸类走 `REMAINS_KINDS`、`REMAINS_LOOT` 与 `remainsSearch`，两者都纳入 `EVENT_KINDS`，但 `eventBuy` 只接受商店类。
+
 | 步骤 | 动作 | 位置 |
 | --- | --- | --- |
-| 1 | `EVENT_KINDS` 追加 kind；`EVENT_ITEMS[kind]` 列出可卖 id（必须是 `SHOP` 里的 id 或 `'relic'`）；`EVENT_STOCK[kind]` 给每件库存 | `game.js:67`–`78` |
+| 1 | 商店：`SHOP_KINDS` / `EVENT_ITEMS[kind]` / `EVENT_STOCK[kind]`；遗骸：`REMAINS_KINDS` / `REMAINS_LOOT[kind]`；两者最终并入 `EVENT_KINDS` | `game.js` 顶部常量 |
 | 2 | `planEvents` 里加权重分支 | `game.js:677` |
 | 3 | 文案：`event.<kind>.name`、`ui.event.<kind>.sub`、`tile.<kind>` | `zh-CN.js` |
 | 4 | 打开面板：`openEvent` 里 `kind === 'shopRelic'` 是唯一的特殊分支（遗物货架），其余走 `EVENT_ITEMS` 通用列表 | `ui.js:1123` |
@@ -661,7 +671,7 @@ npm run dev            # node tools/serve.mjs → http://localhost:5173（PORT �
 | **区域（act）** | `ceil(f/10)`，1–3。每区 10 层，区内主题一经选定覆盖该区全部楼层 | `actOf`，`game.js:19` |
 | **主题（theme）** | 区域机制：`inferno` 火场 / `totem` 图腾 / `grave` 墓园复活。首区无主题；第 10、20 层 Boss 后各二选一 | `THEMES`，`game.js:18`；`themePairFor`，`game.js:27` |
 | **机关（hazard）** | 叠加在地板上的额外层级：石墙、火、三种图腾、墓园复活、大地之门。不替代格子内容、不改变数字语义 | 3.8 节；`HAZARD_TICK`，`game.js:64` |
-| **事件格** | 每层 1 个、生成即亮、非威胁：消耗品商店 / 遗物商店 / 属性神龛。各有库存，买空即熄 | `EVENT_KINDS`，`game.js:67` |
+| **事件格** | 每层 1 个、藏在砖下、非威胁：消耗品商店 / 遗物商店 / 属性神龛，以及一次性搜刮的尸体 / 骸骨 / 墓碑。第一次翻开只发现，第二次点击才进入/搜刮。商店有库存，买空即熄；遗骸搜完即空 | `SHOP_KINDS` / `REMAINS_KINDS`，`EVENT_KINDS` |
 | **钥匙守卫（elite）** | 每层 1 只（第 2 层起、非 Boss 层），持钥匙；击杀只掉钥匙，**不掉遗物** | `game.js:707`；`killMob`，`game.js:1718` 附近 |
 | **龙王（boss）** | 第 10/20/30 层的首领，生成即亮、不计入数字、不偷袭；非最终层倒下后解封阶梯并给主题/遗物 | `ensureBoard`，`game.js:777`；`defeatBoss`，`game.js:2063` |
 | **大地之门** | 全局限 1 次的回退入口，退回 5 层（避开 Boss 层），不给下楼奖励 | `useDoor`，`game.js:1841`；`doorTarget`，`game.js:973` |
