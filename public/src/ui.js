@@ -15,7 +15,7 @@ const el = {
   hpFill: $('#hpFill'), hpText: $('#hpText'), hpBar: document.querySelector('.hud-hp'), hpCells: $('#hpCells'),
   shieldChip: $('#shieldChip'), shieldVal: $('#shieldVal'),
   dollChip: $('#dollChip'),
-  sanityBtn: $('#sanityBtn'), sanityFill: $('#sanityFill'), sanityText: $('#sanityText'), statusChips: $('#statusChips'),
+  sanityBtn: $('#sanityBtn'), sanityText: $('#sanityText'), statusChips: $('#statusChips'),
   sanityFx: $('#sanityFx'),
   atk: $('#atkVal'), def: $('#defVal'), gold: $('#goldVal'), lv: $('#lvNum'), ring: $('#xpRing'),
   threat: $('#threatVal'), threatChip: $('#threatChip'), keyChip: $('#keyChip'), themeChip: $('#themeChip'),
@@ -77,6 +77,7 @@ function fitBoard() {
 /* ─────────── 棋盘渲染 ─────────── */
 const ICON = { monster: null, elite: 'guardian', boss: 'dragon', trap: 'trap', chest: 'chest', potion: 'potion', altar: 'altar', stairs: 'stairs' };
 const svg = (id, cls = 'ic') => `<svg class="${cls}" aria-hidden="true"><use href="#i-${id}"/></svg>`;
+const sanityBand = (n) => n > G.SANITY_VALOR ? 'silent' : n >= G.SANITY_PANIC ? 'sway' : n >= G.SANITY_DESPAIR ? 'whisper' : 'hear';
 
 function buildBoard() {
   clearSolve();
@@ -357,8 +358,7 @@ function renderHud() {
   el.dollChip.hidden = !S.doll;
   if (S.doll) el.dollChip.setAttribute('aria-label', tr('ui.chip.doll.aria'));
   const sane = Number.isFinite(p.sanity) ? p.sanity : G.SANITY_START;
-  const band = sane > G.SANITY_VALOR ? 'silent' : sane >= G.SANITY_PANIC ? 'sway' : sane >= G.SANITY_DESPAIR ? 'whisper' : 'hear';
-  el.sanityFill.style.width = `${Math.max(0, Math.min(100, sane / G.SANITY_MAX * 100))}%`;
+  const band = sanityBand(sane);
   el.sanityText.textContent = `${sane}/${G.SANITY_MAX}`;
   el.sanityBtn.classList.remove('band-silent', 'band-sway', 'band-whisper', 'band-hear');
   el.sanityBtn.classList.add('band-' + band);
@@ -1208,7 +1208,7 @@ function openCombat(i) {
   const auraNote = m.aura ? tr('ui.combat.aura', { atk: m.aura.atk, def: m.aura.def }) : '';
   const statChip = (icon, label, val) => `<span class="cpop-stat">${svg(icon)}<i>${label}</i><b>${val}</b></span>`;
   const saneNow = Number.isFinite(p.sanity) ? p.sanity : G.SANITY_START;
-  const saneTag = tr('ui.hud.sanity', { n: saneNow }) + (G.sanityState(S) ? '（' + tr('ui.hud.sanity.' + G.sanityState(S)) + '）' : '');
+  const saneTag = tr('ui.hud.sanity', { n: saneNow }) + '（' + tr('ui.sanity.stage.' + sanityBand(saneNow) + '.name') + '）';
   const stTags = [saneTag];
   if (p.burn) stTags.push(tr('ui.status.burn', { turns: p.burn.turns, dmg: p.burn.dmg }));
   if (p.poison) stTags.push(tr('ui.status.poison', { turns: p.poison.turns, dmg: p.poison.dmg }));
@@ -1515,7 +1515,7 @@ function openBox(i) {
 function openSanityInfo() {
   const p = S.player;
   const sane = Number.isFinite(p.sanity) ? p.sanity : G.SANITY_START;
-  const band = sane > G.SANITY_VALOR ? 'silent' : sane >= G.SANITY_PANIC ? 'sway' : sane >= G.SANITY_DESPAIR ? 'whisper' : 'hear';
+  const band = sanityBand(sane);
   const rows = ['silent', 'sway', 'whisper', 'hear'].map((id) => `
     <div class="sanity-stage${id === band ? ' is-now' : ''}">
       <div class="ss-head"><b>${tr('ui.sanity.stage.' + id + '.name')}</b><span>${tr('ui.sanity.stage.' + id + '.range')}</span></div>
