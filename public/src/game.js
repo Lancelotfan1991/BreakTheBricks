@@ -107,7 +107,7 @@ export const EVENT_KINDS = [...SHOP_KINDS, ...REMAINS_KINDS];
 export const EVENT_ITEMS = {
   shopSupply: ['potion', 'scroll', 'bomb', 'shield', 'antidote'],
   shopRelic: ['relic'],
-  shrine: ['whet', 'plate', 'elixir', 'pouch'],
+  shrine: ['whet', 'elixir', 'pouch'],
 };
 // 每个事件格的库存：买一件少一件，买空售罄；下一层的新事件格才刷新。
 // 永久属性（神龛）每格各 1 件，配合价格递增双重防止金币无限换战力。
@@ -134,7 +134,7 @@ export const BOX_BREAK_ATK = 30;       // 攻击力达到这个值才能砸开�
 export const EVENT_STOCK = {
   shopSupply: { potion: 2, scroll: 2, bomb: 2, shield: 2, antidote: 2 },
   shopRelic: { relic: 3 },
-  shrine: { whet: 1, plate: 1, elixir: 1, pouch: 1 },
+  shrine: { whet: 1, elixir: 1, pouch: 1 },
 };
 // 遗骸类事件：每次搜索只结算一件，权重合计 100。
 const REMAINS_PLAYER_KEY = { potion: 'potions', bomb: 'bombs', scroll: 'scrolls', antidote: 'antidotes' };
@@ -294,8 +294,6 @@ const BOSSES = {
 
 // 怪物技能值：着火/剧毒的初始强度由怪种决定，不再用全局固定数。
 const MOB_SKILLS = {
-  slime: { poison: 1 },
-  spider: { poison: 1 },
   emberBat: { burn: 1 },
   magmaSlime: { burn: 1 },
   cinderBone: { burn: 1 },
@@ -331,7 +329,8 @@ export const HEART = {
 };
 
 export const RACES = ['beast', 'ooze', 'undead', 'humanoid', 'construct', 'demon', 'elemental', 'dragon'];
-export const floorName = (f) => tr('floor.' + f);
+// 不再给每一小层起名：显示「大层名 · 第 N 层」，深度仍由 zoneDepth 给出
+export const floorName = (f) => tr('chapter.' + actOf(f)) + ' · ' + tr('floor.idx', { n: zoneDepth(f) });
 export const mobName = (m) => tr('mob.' + m.id + '.name');
 export const mobFlavor = (m) => tr('mob.' + m.id + '.flavor');
 export const heartPhaseName = (m) => tr('mob.heart.phase.' + (m && m.phaseId ? m.phaseId : 'shell'));
@@ -634,7 +633,6 @@ export const RELICS = [
   { id: 'glassCannon', icon: 'crown', cat: 'pact', rarity: 'epic' },
   { id: 'greedyHeart', icon: 'skull', cat: 'pact', rarity: 'rare' },
   { id: 'midas', icon: 'crown', cat: 'pact', rarity: 'epic' },
-  { id: 'strataOath', icon: 'altar', cat: 'pact', rarity: 'epic' },
   { id: 'vow', icon: 'lock', cat: 'pact', rarity: 'epic' },
 ];
 
@@ -792,6 +790,7 @@ export function spinWheel(s, i) {
   const t = s.tiles[i];
   if (!t || t.kind !== 'wheel' || t.used) return out;
   t.used = true;
+  t.kind = 'empty';
   s.wheelUsed = true;
   s.pendingWheel = -1;
   const total = WHEEL_OUTCOMES.reduce((a, o) => a + o.weight, 0);
@@ -900,11 +899,17 @@ export function hutEnter(s, i) {
   s.hutUsed = true;
   s.pendingHut = -1;
   const p = s.player;
-  const healed = heal(s, Math.ceil(p.maxHp * 0.5), out);
-  gainSanity(s, 20, out);
-  p.potions++;
-  p.magicPotions = (p.magicPotions || 0) + 1;
-  const gold = addGold(s, 1 + Math.floor(rand(s) * 20), out);
+  // 随机 3 项，不是把整张桌子都端上来
+  const pool = ['heal', 'sanity', 'potion', 'magic', 'gold'];
+  const picks = [];
+  while (picks.length < 3 && pool.length) picks.push(pool.splice(Math.floor(rand(s) * pool.length), 1)[0]);
+  let healed = 0;
+  let gold = 0;
+  if (picks.includes('heal')) healed = heal(s, Math.ceil(p.maxHp * 0.5), out);
+  if (picks.includes('sanity')) gainSanity(s, 20, out);
+  if (picks.includes('potion')) p.potions++;
+  if (picks.includes('magic')) p.magicPotions = (p.magicPotions || 0) + 1;
+  if (picks.includes('gold')) gold = addGold(s, 1 + Math.floor(rand(s) * 20), out);
   const page = grantLogPage(s);
   say(s, 'log.hut.enter', { hp: healed, gold }, 'good');
   if (page) {
@@ -946,6 +951,7 @@ export function remainsSearch(s, i) {
   const who = ref('event.' + kind + '.name');
   const drop = rollRemains(s, kind);
   t.used = true;
+  t.kind = 'empty';
   s.pendingEvent = -1;
   let loot = null;
   if (drop.id === 'gold') {
@@ -2545,6 +2551,20 @@ function tapInner(s, i) {
     s.pendingCombat = i;
     ev(out, 'encounter', { i });
     return free;
+  }
+  // 图腾：周围 8 格全部探明后可以拆掉（不再只能眼看它放电）
+  if ((t.kind === 'totemMagic' || t.kind === 'totemDeath' || t.kind === 'totemSummon') && !t.used) {
+    if (neighbors(i).every((j) => s.tiles[j].revealed)) {
+      t.used = true;
+      t.kind = 'empty';
+      say(s, 'log.totem.break', 'good');
+      ev(out, 'totemBreak', { i });
+      return { out, spent: true };
+    }
+    if (t.kind === 'totemMagic') {
+      say(s, 'log.totem.info', { dmg: t.totem.dmg, left: t.totem.charges }, 'warn');
+      return free;
+    }
   }
   if (t.kind === 'totemMagic' && !t.used) {
     say(s, 'log.totem.info', { dmg: t.totem.dmg, left: t.totem.charges }, 'warn');

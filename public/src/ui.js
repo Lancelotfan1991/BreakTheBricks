@@ -193,6 +193,7 @@ function tileView(t) {
     if (t.summoned) inner += `<span class="tile-summon">${svg('sparkle')}</span>`;
     else if (t.kind !== 'monster') inner += `<span class="tile-crown">${svg(t.kind === 'boss' || t.kind === 'mini' ? 'crown' : 'key')}</span>`;
     if (m.reviveHp && !m.revived) inner += `<span class="tile-revive-badge">${svg('skull')}</span>`;
+    if (m.poison) inner += `<span class="tile-poison" title="${tr('ui.status.poison.name')}">${svg('fang')}</span>`;
     // 已现身但还没打的怪：红色感叹号提醒「点它会进战斗」，避免误触
     inner += '<span class="tile-alert" aria-hidden="true">!</span>';
     label += ' ' + tr('ui.board.stats', { hp: m.hp, atk: m.atk, def: m.def });
@@ -387,11 +388,18 @@ function renderHud() {
     el.sanityFx.style.setProperty('--fog-g', fogG.toFixed(2));
     el.sanityFx.style.setProperty('--fog-b', fogB.toFixed(2));
     el.sanityFx.style.setProperty('--fog-r', fogR.toFixed(2));
+    // 波纹强度跟着档位走：清醒 0、动摇 0.25、低语 0.55、聆听 0.9
+    const wave = band === 'hear' ? 0.9 : band === 'whisper' ? 0.55 : band === 'sway' ? 0.25 : 0;
+    el.sanityFx.style.setProperty('--fog-wave', wave.toFixed(2));
   }
   const detectorDown = band === 'hear';
   el.board.classList.toggle('detector-down', detectorDown);
-  if (lastSanityBand && lastSanityBand !== band && (band === 'hear' || lastSanityBand === 'hear')) {
-    toast(tr(band === 'hear' ? 'ui.toast.detector.down' : 'ui.toast.detector.up'), band === 'hear' ? 'bad' : 'good');
+  if (lastSanityBand && lastSanityBand !== band) {
+    toast(tr('ui.toast.sanity.' + band), band === 'hear' || band === 'whisper' ? 'bad' : 'good');
+    fx.flash(band === 'hear' ? 'hurt' : 'magic');
+    if (band === 'hear' || lastSanityBand === 'hear') {
+      toast(tr(band === 'hear' ? 'ui.toast.detector.down' : 'ui.toast.detector.up'), band === 'hear' ? 'bad' : 'good');
+    }
   }
   lastSanityBand = band;
   const sts = [];

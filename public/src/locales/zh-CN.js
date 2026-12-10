@@ -558,6 +558,7 @@ export default {
   'log.fire.spread': '火势顺着砖缝又爬开了一格。',
   'log.totem.spawn': '魔法图腾亮起：每 {tick} 次操作灼伤你 {dmg} 点，还能发作 {charges} 次。',
   'log.totem.pulse': '魔法图腾震了一下：你受到 {dmg} 点伤害（还剩 {left} 次）。',
+  'log.totem.break': '图腾被拆掉了。',
   'log.totem.info': '魔法图腾：{dmg} 点/次，剩 {left} 次。',
   'log.totem.spent': '魔法图腾的能量耗尽，裂成一地石屑。',
   'log.totem.death.spawn': '死亡图腾悬在半空：本层怪物攻击 +{atk}、防御 +{def}。',
@@ -1224,6 +1225,10 @@ export default {
 
 // ---------- 叙事：三幕 / 旅途纪事 / 冒险者 ----------
 'act.1.name': '第一幕 · 裂缝之下',
+'chapter.1': '旧矿层',
+'chapter.2': '封印层',
+'chapter.3': '海沟',
+'floor.idx': '第 {n} 层',
 'act.1.line': '矿道尽头传来潮声。七年了，低语第一次离得这么近。',
 'act.2.name': '第二幕 · 静默会废墟',
 'act.2.line': '钟楼早已哑了。你踩过的每一块盐砖，都曾是封住源头的封印。',
