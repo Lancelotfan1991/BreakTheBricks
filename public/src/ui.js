@@ -78,6 +78,12 @@ function fitBoard() {
 const ICON = { monster: null, elite: 'guardian', boss: 'dragon', trap: 'trap', chest: 'chest', potion: 'potion', altar: 'altar', stairs: 'stairs' };
 const svg = (id, cls = 'ic') => `<svg class="${cls}" aria-hidden="true"><use href="#i-${id}"/></svg>`;
 const sanityBand = (n) => n > G.SANITY_VALOR ? 'silent' : n >= G.SANITY_PANIC ? 'sway' : n >= G.SANITY_DESPAIR ? 'whisper' : 'hear';
+function resetSanityFx() {
+  const fx = $('#sanityFx');
+  if (fx) { fx.style.setProperty('--fog-g', '0'); fx.style.setProperty('--fog-b', '0'); fx.style.setProperty('--fog-r', '0'); }
+  if (el.board) el.board.classList.remove('detector-down');
+  lastSanityBand = null;
+}
 
 function buildBoard() {
   clearSolve();
@@ -380,15 +386,15 @@ function renderHud() {
   lastSanityBand = band;
   const sts = [];
   if (p.burn) sts.push({ id: 'burn', icon: 'flame', val: p.burn.dmg, turns: p.burn.turns, name: tr('ui.status.burn.name') });
-  if (p.poison) sts.push({ id: 'poison', icon: 'flask', val: p.poison.dmg, turns: p.poison.turns, name: tr('ui.status.poison.name') });
-  if (p.defBreak) sts.push({ id: 'defBreak', icon: 'shield', val: p.defBreak.amount, turns: p.defBreak.turns, name: tr('ui.status.defBreak.name') });
+  if (p.poison) sts.push({ id: 'poison', icon: 'venom', val: p.poison.dmg, turns: p.poison.turns, name: tr('ui.status.poison.name') });
+  if (p.defBreak) sts.push({ id: 'defBreak', icon: 'shield', val: '−' + p.defBreak.amount, turns: p.defBreak.turns, name: tr('ui.status.defBreak.name') });
   if (p.focus > 0) sts.push({ id: 'focus', icon: 'sparkle', val: '+1', turns: p.focus, name: tr('ui.status.focus.name') });
   if (p.antidotes > 0) sts.push({ id: 'antidote', icon: 'potion', val: p.antidotes, turns: null, name: tr('ui.status.antidote.name') });
   el.statusChips.hidden = !sts.length;
   const stSig = sts.map((st) => st.id + st.val + st.turns).join('|');
   if (el.statusChips.dataset.sig !== stSig) { el.statusChips.dataset.sig = stSig; setTimeout(fitBoard, 0); }
   el.statusChips.innerHTML = sts.map((st) => {
-    const turns = st.turns == null ? '—' : st.turns;
+    const turns = st.turns == null ? tr('ui.status.antidote.unit') : tr('ui.status.turns', { n: st.turns });
     const aria = tr('ui.status.dock.aria', { name: st.name, value: st.val, turns });
     return `<button class="chip chip-status st-${st.id}" data-status="${st.id}" aria-label="${aria}"><svg class="ic"><use href="#i-${st.icon}"/></svg><b>${st.val}</b><em>${turns}</em></button>`;
   }).join('');
@@ -495,8 +501,8 @@ function renderRelics() {
   const tChip = t ? `<button class="relic-chip relic-talent" data-act="bonus" style="--rc:${t.color}" aria-label="${tr('ui.talent.chip.aria', { name: G.talentName(t), desc: G.talentDesc(t) })}">
     ${svg(t.icon)}<em>${tr('ui.talent.badge')}</em></button>` : '';
   const detectorOff = (Number.isFinite(S.player.sanity) ? S.player.sanity : G.SANITY_START) < G.SANITY_DESPAIR;
-  const toolChip = `<button class="relic-chip relic-tool${detectorOff ? ' is-off' : ''}" data-act="detector" aria-label="${tr(detectorOff ? 'ui.detector.aria.off' : 'ui.detector.aria')}">
-    ${svg('eye')}<em>${tr(detectorOff ? 'ui.detector.off' : 'ui.detector.badge')}</em></button>`;
+  const toolChip = `<button class="relic-chip relic-tool${detectorOff ? ' is-off' : ''}" data-act="detector" style="--rc:#7fd6ff" title="${tr(detectorOff ? 'ui.detector.offline' : 'ui.detector.online')}" aria-label="${tr(detectorOff ? 'ui.detector.aria.off' : 'ui.detector.aria')}">
+    ${svg('scan')}</button>`;
   const html = tChip + toolChip + list.map((id) => {
     const r = G.relicById(id), note = relicNote(S, r);
     return `<button class="relic-chip" data-act="codex" style="--rc:${rarityColor(r)}" aria-label="${tr('ui.relic.chip.aria', { name: G.relicName(r), desc: G.relicDesc(r) })}">
@@ -1916,6 +1922,7 @@ function toast(text, tone = '') {
 
 /* ─────────── 流程 ─────────── */
 function startRun(diff, seed) {
+  resetSanityFx();
   difficulty = diff;
   localStorage.setItem('bbr.diff', diff);
   S = G.createRun(diff, seed ?? ((Date.now() ^ (Math.random() * 0xffffff)) | 0));
@@ -1964,6 +1971,7 @@ function toTitle() {
 }
 
 function renderTitle() {
+  resetSanityFx();
   el.diffGrid.innerHTML = Object.values(G.DIFFICULTIES).map((d) => {
     const c = d.id === 'easy' ? '#7dff5a' : d.id === 'normal' ? '#ffab2e' : '#ff3b5c';
     return `<button class="diff" role="radio" data-diff="${d.id}" style="--dc:${c}" aria-checked="${d.id === difficulty}">

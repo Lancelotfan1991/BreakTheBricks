@@ -730,6 +730,8 @@ export default {
   'ui.status.defBreak.now': '防御 −{n} · 剩余 {turns} 回合',
   'ui.status.focus.now': '攻击 +1 · 剩余 {turns} 回合',
   'ui.status.antidote.now': '剩余 {n} 瓶 · 中毒时自动使用',
+  'ui.status.antidote.unit': '瓶',
+  'ui.status.turns': '{n}回',
   'ui.status.none': '当前未生效',
   'ui.status.dock.aria': '{name}：{value}，剩余 {turns}',
   'ui.sanity.title': '理智',

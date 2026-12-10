@@ -217,20 +217,21 @@ body.boss-floor .vignette{background:radial-gradient(115% 85% at 50% 42%,transpa
 .sanity-btn.band-whisper{border-color:rgba(255,171,46,.42);color:#ffab2e}
 .sanity-btn.band-hear{border-color:rgba(255,59,92,.5);color:#ff6b83;background:rgba(120,0,18,.18)}
 .status-chips{display:contents}
-.chip-status{padding:2px 6px 2px 5px;gap:4px;font-size:11px;cursor:pointer}
-.chip-status .ic{width:12px;height:12px}
-.chip-status b{font-family:var(--num);font-size:11.5px;line-height:1}
-.chip-status em{font-style:normal;font-size:9px;line-height:1;color:var(--ink-3)}
-.chip-status em::before{content:'·';margin:0 1px;color:var(--ink-3)}
-.chip-status.st-burn{border-color:rgba(255,140,60,.4);color:#ffb37a}
+.chip-status{padding:2px 6px 2px 4px;gap:4px;font-size:11px;cursor:pointer;border-radius:8px}
+.chip-status .ic{width:15px;height:15px;padding:2px;box-sizing:content-box;border-radius:5px;background:rgba(255,255,255,.06)}
+.chip-status b{font-family:var(--num);font-size:12px;line-height:1}
+.chip-status em{font-style:normal;font-size:9px;line-height:1;color:var(--ink-2);display:inline-flex;align-items:center}
+.chip-status em::before{content:'×';font-size:9px;margin-right:1px;opacity:.6}
+.chip-status.st-antidote em::before{content:none}
+.chip-status.st-burn{border-color:rgba(255,140,60,.4);color:#ffb37a;background:rgba(255,110,30,.07)}
 .chip-status.st-burn .ic{color:#ff9f3a}
-.chip-status.st-poison{border-color:rgba(125,255,90,.32);color:#b7f08a}
+.chip-status.st-poison{border-color:rgba(125,255,90,.32);color:#b7f08a;background:rgba(80,180,60,.07)}
 .chip-status.st-poison .ic{color:#7dff5a}
-.chip-status.st-defBreak{border-color:rgba(255,59,92,.38);color:#ff8fa0}
+.chip-status.st-defBreak{border-color:rgba(255,59,92,.38);color:#ff8fa0;background:rgba(255,59,92,.07)}
 .chip-status.st-defBreak .ic{color:#ff6b83}
-.chip-status.st-focus{border-color:rgba(255,213,74,.38);color:#ffd54a}
+.chip-status.st-focus{border-color:rgba(255,213,74,.38);color:#ffd54a;background:rgba(255,213,74,.06)}
 .chip-status.st-focus .ic{color:#ffd54a}
-.chip-status.st-antidote{border-color:rgba(127,214,255,.34);color:#a9e6ff}
+.chip-status.st-antidote{border-color:rgba(127,214,255,.34);color:#a9e6ff;background:rgba(70,150,190,.07)}
 .chip-status.st-antidote .ic{color:#7fd6ff}
 .sanity-fx{position:fixed;inset:0;z-index:40;pointer-events:none;overflow:hidden}
 .sanity-fx span{position:absolute;inset:0;opacity:0;transition:opacity 1.1s ease;will-change:opacity}
