@@ -1,8 +1,12 @@
-const CACHE = 'bbr-v1';
+const CACHE = 'bbr-v2';
 const SHELL = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest', 'icon.svg',
   'src/main.js', 'src/ui.js', 'src/game.js', 'src/fx.js', 'src/audio.js',
   'src/i18n.js', 'src/locales/zh-CN.js',
+  'src/locales/zh-CN/ui.js', 'src/locales/zh-CN/world.js', 'src/locales/zh-CN/log.js',
+  'src/game/core.js', 'src/game/rng.js', 'src/game/geometry.js', 'src/game/combatMath.js',
+  'src/game/content/config.js', 'src/game/content/monsters.js', 'src/game/content/relics.js',
+  'src/game/content/events.js', 'src/game/content/logs.js', 'src/game/content/levels.js', 'src/game/content/index.js',
   'icons/icon-192.png', 'icons/icon-512.png',
 ];
 

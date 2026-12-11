@@ -10,6 +10,10 @@ import * as G from '../public/src/game.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (f) => fs.readFileSync(path.join(ROOT, 'public', 'src', f), 'utf8');
+const SRC = path.join(ROOT, 'public', 'src');
+const srcFiles = () => fs.readdirSync(SRC, { recursive: true, withFileTypes: true })
+  .filter((d) => d.isFile() && d.name.endsWith('.js') && !d.parentPath.includes('locales'))
+  .map((d) => path.relative(SRC, path.join(d.parentPath, d.name)).split(path.sep).join('/'));
 const KEYS = Object.keys(zhCN);
 
 // 注释天然可以写中文，扫描前先剥掉；本项目的源码里没有含 // 的字符串字面量。
@@ -122,7 +126,7 @@ test('主题区怪物文案与种族齐全', () => {
 });
 
 test('源码不再夹带面向玩家的中文（注释除外）', () => {
-  for (const f of ['game.js', 'ui.js', 'main.js', 'fx.js', 'audio.js', 'i18n.js']) {
+  for (const f of srcFiles()) {
     const code = stripComments(read(f));
     const hits = code.split(/\r?\n/).map((l, i) => [i + 1, l]).filter(([, l]) => /[\u4e00-\u9fff]/.test(l));
     assert.deepEqual(hits, [], `${f} 仍有硬编码中文：${JSON.stringify(hits.slice(0, 5))}`);
@@ -133,7 +137,7 @@ test('源码引用的每个 key 都能在目录里找到（允许作为前缀）
   const known = (k) => KEYS.includes(k) || KEYS.some((x) => x.startsWith(k.endsWith('.') ? k : k + '.'));
   const literal = /'((?:ui|log|tile|list|mob|relic|shop|altar|floor|difficulty|rarity|cat|source|level|talent)\.[A-Za-z0-9_.]+)'/g;
   const missing = [];
-  for (const f of ['game.js', 'ui.js']) {
+  for (const f of srcFiles()) {
     const code = stripComments(read(f));
     for (const m of code.matchAll(literal)) if (!known(m[1])) missing.push(`${f}: ${m[1]}`);
   }
