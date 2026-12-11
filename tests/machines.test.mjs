@@ -435,9 +435,10 @@ test('寂静墓园：炸弹只打掉第一条命，怪物半血站起、炸弹�
   const s = arena(43);
   s.floor = 21;
   s.actThemes[3] = 'grave';
-  const t = putMob(s, 0, { hp: 20, maxHp: 20, atk: 5, def: 0 });
+  const t = putMob(s, 0, { hp: G.BOMB_DAMAGE, maxHp: 20, atk: 5, def: 0 });
   t.revealed = true;
   t.mob.reviveHp = Math.ceil(t.mob.maxHp * G.GRAVE_REVIVE_PCT);
+  s.player.atk = 100; // 普攻确定打掉第二管，复活仅触发一次
   s.player.bombs = 1;
   G.setMode(s, 'bomb');
   const out = G.tapTile(s, 0);

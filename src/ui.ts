@@ -88,8 +88,7 @@ function loadMeta(): MetaRecord {
 function saveMeta() { localStorage.setItem(META_KEY, JSON.stringify(meta)); }
 function saveRun() {
   const S = state;
-  if (S && S.status === 'playing') localStorage.setItem(RUN_KEY, G.serialize(S));
-  else localStorage.removeItem(RUN_KEY);
+  if (S?.status === 'playing') localStorage.setItem(RUN_KEY, G.serialize(S));
 }
 
 /* ─────────── 棋盘尺寸 ─────────── */
@@ -1108,18 +1107,23 @@ function consume(events: GameEvent[]) {
 }
 
 /* ─────────── 动作 ─────────── */
+// 特殊事件面板可自己播放动画，但本局结算必须走同一处。
+function presentAction(events: GameEvent[]): boolean {
+  const S = state!;
+  render(consume(events));
+  if (S.status !== 'playing') {
+    const bossWin = S.status === 'won' && events.some((e) => e.type === 'kill' && (e as FxEvent).mob.boss);
+    endSequence(S.ending || (S.status === 'won' ? 'perfect' : 'failure'), bossWin ? 820 : 0);
+    return false;
+  }
+  saveRun();
+  return true;
+}
+
 function apply(events: GameEvent[], opts: { keepSheet?: boolean } = {}) {
   const S = state!;
-  const pops = consume(events);
-  render(pops);
-  saveRun();
+  if (!presentAction(events)) return;
   if (events.some((e) => e.type === 'descend' || e.type === 'doorUse')) return descendSequence();
-  if (S.status === 'dead') return endSequence(S.ending || 'failure');
-  if (S.status === 'won') {
-    // 血条排空 + 重震之后再把结算页推上来，让「龙王倒下」这一下站稳
-    if (events.some((e) => e.type === 'kill' && (e as FxEvent).mob.boss)) { busy = true; setTimeout(() => endSequence(S.ending || 'perfect'), 820); return; }
-    return endSequence(S.ending || 'perfect');
-  }
   const sv = events.find((e) => e.type === 'solved') as FxEvent | undefined;
   // 抽屉会盖住棋盘，这时候逐格回放没人看得见，直接落到终态
   if (sv && !S.levelChoices && !S.relicChoices && S.pendingCombat < 0 && S.pendingAltar < 0) return solveSequence(sv);
@@ -1237,7 +1241,7 @@ function closeSheet() {
   el.scrim.hidden = true;
   el.sheet.hidden = true;
   el.sheetBody.innerHTML = '';
-  if (S) {
+  if (S?.status === 'playing') {
     if (S.forcedCombat >= 0) {
       // 强制战只允许「回到战斗」，关抽屉不能等于逃跑
       S.pendingCombat = S.forcedCombat;
@@ -1309,7 +1313,9 @@ function openCombat(i: number) {
   const S = state!;
   const t = S.tiles[i], m = t && t.mob, p = S.player;
   if (!t || !m || m.hp <= 0) { hideCombatPop(); return; }
-  const f = G.forecastOnce(p, m, G.atkOf(S));
+  const f = G.previewStrike(S, i);
+  const totalTake = f.statusDamage + f.take;
+  const totalAbsorb = f.statusAbsorb + f.absorb;
   const forced = S.forcedCombat === i;
   const tag = t.kind === 'boss' ? tr('ui.combat.tag.boss')
     : t.kind === 'mini' ? tr('ui.combat.tag.mini')
@@ -1373,7 +1379,7 @@ function openCombat(i: number) {
     </div>
     <div class="cpop-hprow" data-side="you" data-max="${p.maxHp}">
       <span class="who">${tr('ui.combat.me')}</span>
-      ${cellRow(p.hp, p.maxHp, f.take)}
+      ${cellRow(p.hp, p.maxHp, totalTake)}
       <span class="num">${p.hp}/${p.maxHp}${p.shield > 0 ? `<i class="sh">${tr('ui.combat.shield', { n: p.shield })}</i>` : ''}</span>
     </div>
     <div class="cpop-hprow" data-side="foe" data-max="${m.maxHp}">
@@ -1391,7 +1397,7 @@ function openCombat(i: number) {
     ${heartSkill ? `<p class="cpop-warn heart">${heartSkill}</p>` : ''}
     ${f.reflect > 0 ? `<p class="cpop-warn heart">${tr('ui.combat.heart.reflect', { n: f.reflect })}</p>` : ''}
     ${f.doomLethal ? `<p class="cpop-warn heart">${tr('ui.combat.once.doom', { hp: p.hp })}</p>` : ''}
-    ${f.absorb > 0 ? `<p class="cpop-warn shield">${tr('ui.combat.shield.absorb', { n: f.absorb })}</p>` : ''}
+    ${totalAbsorb > 0 ? `<p class="cpop-warn shield">${tr('ui.combat.shield.absorb', { n: totalAbsorb })}</p>` : ''}
     ${f.lethal && !forced && !f.doomLethal ? `<p class="cpop-warn">${tr('ui.combat.once.lethal', { take: f.take, hp: p.hp })}</p>` : ''}
     ${auraNote ? `<p class="cpop-warn">${auraNote}</p>` : ''}
     ${ambushNote ? `<p class="cpop-warn">${ambushNote}</p>` : ''}
@@ -1920,7 +1926,7 @@ function useConsumable(id: string) {
     if (p.potions <= 0) { audio.play('deny'); toast(tr('log.no.potion'), 'bad'); return; }
     if (p.hp >= p.maxHp) { audio.play('deny'); toast(tr('ui.cons.hint.full'), 'bad'); return; }
     const evs = G.usePotion(S);
-    consume(evs); render(); saveRun();
+    if (!presentAction(evs)) return;
     consSel = null;
     openConsumables(true);
     return;
@@ -1929,7 +1935,7 @@ function useConsumable(id: string) {
     if (p.antidotes <= 0) { audio.play('deny'); toast(tr('log.no.antidote'), 'bad'); return; }
     if (!p.poison) { audio.play('deny'); toast(tr('log.antidote.none'), 'bad'); return; }
     const evs = G.useAntidote(S);
-    consume(evs); render(); saveRun();
+    if (!presentAction(evs)) return;
     consSel = null;
     openConsumables(true);
     return;
@@ -2145,8 +2151,10 @@ function openMenu() {
     <div class="sheet-actions"><button class="btn btn-primary btn-lg" data-sheet="close">${tr('ui.menu.resume')}</button></div>`);
 }
 
-function endSequence(ending: EndingId = 'failure') {
+const settledRuns = new WeakSet<GameState>();
+function endSequence(ending: EndingId = 'failure', animationDelay = 0) {
   const S = state!;
+  if (settledRuns.has(S)) return;
   const win = ending !== 'failure';
   clearSolve();
   busy = true;
@@ -2155,7 +2163,11 @@ function endSequence(ending: EndingId = 'failure') {
   meta.runs++;
   if (win) meta.wins++;
   const newMedal = win && G.awardTalentMedal(meta, S.talent!);
-  saveMeta(); saveRun();
+  // 先记结局、再清运行档；动画回调只负责展示。
+  saveMeta();
+  settledRuns.add(S);
+  localStorage.removeItem(RUN_KEY);
+  forceClose();
   audio.play(win ? 'win' : 'death');
   fx.flash(win ? 'gold' : 'hurt');
   if (win) {
@@ -2167,6 +2179,7 @@ function endSequence(ending: EndingId = 'failure') {
     }, 190);
   }
   setTimeout(() => {
+    if (state !== S) return;
     busy = false;
     const st = S.stats;
     openSheet(win ? 'win' : 'death', `
@@ -2192,7 +2205,7 @@ function endSequence(ending: EndingId = 'failure') {
         <button class="btn btn-ghost" data-sheet="title">${tr('ui.result.toTitle')}</button>
         <button class="btn btn-primary" data-sheet="again">${svg('down')}<span>${tr('ui.result.again')}</span></button>
       </div>`, true);
-  }, win ? 900 : 700);
+  }, (win ? 900 : 700) + animationDelay);
 }
 
 function showFloorCard() {
@@ -2475,7 +2488,7 @@ function onActionClick(e: MouseEvent) {
     case 'hutEnter': {
       const i = +b.dataset.i!;
       const evs = G.hutEnter(S, i);
-      consume(evs); render(); saveRun();
+      if (!presentAction(evs)) return;
       openHut(i, evs.find((e) => e.type === 'hut') as HutResult | undefined);
       break;
     }
@@ -2484,7 +2497,7 @@ function onActionClick(e: MouseEvent) {
     case 'remainsSearch': {
       const i = +b.dataset.i!;
       const evs = G.remainsSearch(S, i);
-      consume(evs); render(); saveRun();
+      if (!presentAction(evs)) return;
       openRemains(i);
       break;
     }
@@ -2493,26 +2506,25 @@ function onActionClick(e: MouseEvent) {
       const i = +b.dataset.i!;
       const t = S.tiles[i];
       if (!t || !t.mob || t.mob.hp <= 0) break;
-      const forced = S.forcedCombat === i;
-      const f = G.forecastOnce(S.player, t.mob, G.atkOf(S));
+      const f = G.previewStrike(S, i);
       // 必死的一击直接交给 blocked 反馈
-      if (f.lethal && !forced) { apply(G.strike(S, i)); break; }
+      if (f.blocked) { apply(G.strike(S, i)); break; }
       const snap = { i, mob: t.mob.hp, me: S.player.hp, mobMax: t.mob.maxHp, meMax: S.player.maxHp };
       const evs = G.strike(S, i);
       const dead = !t.mob || t.mob.hp <= 0;
       if (dead || S.status !== 'playing') { forceClose(); hideCombatPop(); }
       apply(evs, { keepSheet: true });
-      if (!dead && S.status === 'playing' && sheetKind === 'combat') playExchangeFx(f, snap);
+      if (!dead && S.status === 'playing' && sheetKind === 'combat') playExchangeFx({ ...f, take: f.take + f.statusDamage }, snap);
       break;
     }
     case 'bomb': { const i = +b.dataset.i!; forceClose(); hideCombatPop(); G.setMode(S, 'bomb'); apply(G.tapTile(S, i)); break; }
-    case 'potion': { const i = +b.dataset.i!; consume(G.usePotion(S)); render(); saveRun(); openCombat(i); break; }
+    case 'potion': { const i = +b.dataset.i!; if (presentAction(G.usePotion(S))) openCombat(i); break; }
     case 'altar': { const i = +b.dataset.i!; closeSheet(); apply(G.altarChoose(S, i, b.dataset.choice!)); break; }
     case 'box': {
       const i = +b.dataset.i!;
       const action = b.dataset.action!;
       const evs = G.boxChoose(S, i, action);
-      consume(evs); render(); saveRun();
+      if (!presentAction(evs)) return;
       if (S.pendingCombat === i) { closeSheet(); openCombat(i); break; }
       if (S.status === 'playing' && S.tiles[i] && S.tiles[i].kind === 'sacrifice' && !S.tiles[i].used) openBox(i);
       else closeSheet();
@@ -2527,7 +2539,7 @@ function onActionClick(e: MouseEvent) {
     case 'wheelSpin': {
       const i = +b.dataset.i!;
       const evs = G.spinWheel(S, i);
-      consume(evs); render(); saveRun();
+      if (!presentAction(evs)) return;
       const t = S.tiles[i];
       const seg = 360 / G.WHEEL_OUTCOMES.length;
       const rotor = document.getElementById('wheelRotor');
@@ -2547,15 +2559,15 @@ function onActionClick(e: MouseEvent) {
       break;
     }
     case 'doorGo': { const i = +b.dataset.i!; closeSheet(); apply(G.useDoor(S, i)); break; }
-    case 'libraryChoice': { const i = +b.dataset.i!; const action = b.dataset.action!; const evs = G.libraryChoose(S, i, action); consume(evs); render(); saveRun(); closeSheet(); break; }
-    case 'crackChoice': { const i = +b.dataset.i!; const action = b.dataset.action!; const evs = G.crackChoose(S, i, action); consume(evs); render(); saveRun(); closeSheet(); break; }
+    case 'libraryChoice': { const i = +b.dataset.i!; const action = b.dataset.action!; const evs = G.libraryChoose(S, i, action); if (!presentAction(evs)) return; closeSheet(); break; }
+    case 'crackChoice': { const i = +b.dataset.i!; const action = b.dataset.action!; const evs = G.crackChoose(S, i, action); if (!presentAction(evs)) return; closeSheet(); break; }
     case 'endingChoice': { const choice = b.dataset.choice; const evs = G.chooseEnding(S, choice!); closeSheet(); apply(evs); break; }
     case 'endingClose': { if (S) S.endingFloor = 0; saveRun(); closeSheet(); break; }
     case 'theme': { const id = b.dataset.choice; closeSheet(); apply(G.chooseTheme(S, id!)); break; }
     case 'eventBuy': {
       const i = +b.dataset.i!;
       const evs = G.eventBuy(S, i, b.dataset.id!, b.dataset.relic!);
-      consume(evs); render(); saveRun();
+      if (!presentAction(evs)) return;
       if (S.tiles[i] && !S.tiles[i].used && (G.EVENT_KINDS as string[]).includes(S.tiles[i].kind)) openEvent(i);
       else closeSheet();
       break;

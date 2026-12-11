@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as G from '../public/src/game.js';
+import { resolveEndingOffer } from './simulate.mjs';
 
 const find = (s, kind) => s.tiles.filter((t) => t.kind === kind);
 // 商店价格统一取整到 5，折扣后的期望值也照此换算
@@ -509,27 +510,17 @@ test('第 1 层以外的事件类型仍按权重随机，且不含非法值', ()
   assert.equal(kinds.size, G.EVENT_KINDS.length, `第 2 层起应出现全部事件类型：${[...kinds].join(',')}`);
 });
 
-test('升级、商店固定价、祭坛三选一', () => {
-  const s = fresh('normal', 4);
-  const p = s.player;
-  p.xp = p.xpNext - 1;
-  const lv0 = p.lv, hp0 = p.maxHp;
-  const mob = find(s, 'monster')[0];
-  G.tapTile(s, mob.i);
-  p.atk = 999;
-  G.attack(s, mob.i);
-  assert.ok(p.lv > lv0, '应至少升 1 级');
-  assert.ok(p.atk >= 999);
-  assert.ok(p.maxHp > hp0);
+test('金币不足时不扣款、不发货', () => {
+  const s = G.createRun('normal', 4);
+  s.player.gold = 0;
+  const atk = s.player.atk;
+  assert.ok(G.buy(s, 'whet').some((e) => e.type === 'deny'));
+  assert.equal(s.player.gold, 0);
+  assert.equal(s.player.atk, atk);
+  assert.equal(s.bought.whet, undefined);
+});
 
-  const price0 = G.shopPrice(s, 'whet');
-  p.gold = 10000;
-  G.buy(s, 'whet');
-  assert.equal(G.shopPrice(s, 'whet'), price0, '固定价，不随购买涨价');
-  const poor = G.createRun('normal', 4);
-  poor.player.gold = 0;
-  assert.ok(G.buy(poor, 'whet').some((e) => e.type === 'deny'));
-
+test('祭坛：揭开和交互分开，只能结算一次', () => {
   const s2 = fresh('normal', 4);
   s2.floor = 3; G.buildFloor(s2); G.ensureBoard(s2, 30);
   const altar = find(s2, 'altar')[0];
@@ -548,7 +539,7 @@ test('升级、商店固定价、祭坛三选一', () => {
   assert.equal(again.length, 0, '祭坛只能用一次');
 });
 
-test('升级改为自动成长：每级 +1 生命、每 3 级 +1 攻击、每 6 级 +1 防御', () => {
+test('自动升级增加生命，并在指定等级提高攻防', () => {
   const s = fresh('normal', 200);
   const p = s.player;
   assert.equal(p.maxHp, 10, '深渊开局 10 颗心');
@@ -564,20 +555,20 @@ test('升级改为自动成长：每级 +1 生命、每 3 级 +1 攻击、每 6 
   assert.equal(s.levelChoices, null, '不再弹三选一');
   assert.equal(s.levelOffers, 0, '不再排队升级奖励');
 
-  // 连升到 6 级：3、6 级各 +1 攻击，6 级 +1 防御
+  // 用经验恰好跨过攻击与防御里程碑，避免顺带连升。
   const a = arena();
   a.player.lv = 5; a.player.xp = 0; a.player.xpNext = 1;
   a.player.atk = 9999;
-  putMob(a, 0, { hp: 1, atk: 0, xp: 40 });
-  a.tiles[0].revealed = true;
-  G.attack(a, 0);
-  assert.ok(a.player.lv >= 6, '应升到 6 级');
+  putMob(a, 0, { hp: 1, atk: 0, xp: 1 }).revealed = true;
+  G.strike(a, 0);
+  assert.equal(a.player.lv, 6);
+  assert.equal(a.player.atk, 10000, '第 6 级是攻击里程碑');
+  assert.equal(a.player.def, 0, '第 6 级还没有防御加成');
   a.player.lv = 7; a.player.xp = 0; a.player.xpNext = 1;
-  a.player.atk = 9999;
-  putMob(a, 1, { hp: 1, atk: 0, xp: 40 });
-  a.tiles[1].revealed = true;
-  G.attack(a, 1);
-  assert.equal(a.player.def, 1, '8 级 +1 防御');
+  putMob(a, 1, { hp: 1, atk: 0, xp: 1 }).revealed = true;
+  G.strike(a, 1);
+  assert.equal(a.player.lv, 8);
+  assert.equal(a.player.def, 1, '第 8 级是防御里程碑');
 });
 
 test('每层金币/回复/经验加成在下行时结算', () => {
@@ -2086,18 +2077,19 @@ test('补给遗物：铁胃 / 铸币印 / 深口袋 / 神恩', () => {
   assert.equal(c.player.gold - g0, 30, '铸币印让所有金币收入 ×1.5');
 
   const d = fresh('normal', 98);
-  const before = G.shopPrice(d, 'whet');
+  const whet = G.SHOP.find((item) => item.id === 'whet');
+  const discounted = r5(whet.base * G.shopDepthMult(d.floor) * 0.75);
   grant(d, 'deepPockets');
-  assert.equal(G.shopPrice(d, 'whet'), r5(before * 0.75));
+  assert.equal(G.shopPrice(d, 'whet'), discounted);
   d.player.gold = 999;
   G.buy(d, 'whet');
-  assert.equal(G.shopPrice(d, 'whet'), r5(before * 0.75), '固定价，买后仍打折且不涨价');
+  assert.equal(G.shopPrice(d, 'whet'), discounted, '固定价，买后仍打折且不涨价');
 
   const e = fresh('normal', 98);
   atFloor(e, 3);
   grant(e, 'altarGrace');
   const altar = find(e, 'altar')[0];
-  e.player.hp = 5;
+  e.player.hp = 5; e.player.maxHp = 40;
   G.altarChoose(e, altar.i, 'pray');
   assert.equal(e.player.hp, 5 + Math.ceil(e.player.maxHp * 0.75));
 });
@@ -2115,20 +2107,25 @@ test('下行遗物：探矿罗盘翻倍、炼金壶隔层给药、旗帜领主�
   G.tryDescend(s);
   assert.equal(s.player.potions, p1 + 1, '第 2 层（偶数）下行应给药');
 
-  const b = fresh('normal', 99);
+  const b = arena(99);
   grant(b, 'bannerLord');
-  for (const t of hiddenThreats(b).slice(0, 3)) G.toggleFlag(b, t.i);
-  G.toggleFlag(b, b.tiles.find((t) => !t.revealed && t.kind === 'empty').i);
-  b.player.hp = 10; b.stairsFound = true;
+  b.flagBonus = 1; // 除三面正确旗外，必须能实际插下第四面错旗
+  for (const i of [0, 1, 2]) putMob(b, i);
+  for (const i of [0, 1, 2, 3]) G.toggleFlag(b, i);
+  assert.equal(b.flags, 4);
+  b.player.maxHp = 40; b.player.hp = 10; b.stairsFound = true;
   G.tryDescend(b);
-  assert.equal(b.player.hp, 10 + Math.ceil(32 * 0.05) + 6, '只有插对的 3 面旗计入');
+  assert.equal(b.player.hp, 10 + Math.ceil(40 * G.BAL.descendPct) + 6, '只有插对的 3 面旗计入');
 
-  const c = fresh('normal', 99);
+  const c = arena(99);
   grant(c, 'bannerLord');
-  for (const t of hiddenThreats(c)) G.toggleFlag(c, t.i);
-  c.player.hp = 1; c.stairsFound = true;
+  const flagCount = Math.floor(G.RELIC_BANNER_CAP / 2) + 1;
+  c.flagBonus = flagCount;
+  for (let i = 0; i < flagCount; i++) { putMob(c, i); G.toggleFlag(c, i); }
+  assert.equal(c.flags, flagCount);
+  c.player.maxHp = 40; c.player.hp = 1; c.stairsFound = true;
   G.tryDescend(c);
-  assert.ok(c.player.hp <= 1 + Math.ceil(32 * 0.05) + G.RELIC_BANNER_CAP, '回血应有上限');
+  assert.equal(c.player.hp, 1 + Math.ceil(40 * G.BAL.descendPct) + G.RELIC_BANNER_CAP, '回血应达到但不超过上限');
 });
 
 test('贪婪之心：击杀金币 +50%，商店价格提高', () => {
@@ -2188,7 +2185,6 @@ test('无遗物时战斗数学与旧版一致，遗物状态可存档往返', ()
   assert.deepEqual(back.relics, s.relics);
   assert.deepEqual(back.relicState, s.relicState);
   assert.equal(back.player.takeMul, p.takeMul);
-  assert.equal(G.deserialize(JSON.stringify({ ...s, v: 3 })), null, '旧版本存档应被拒绝');
 });
 // ---------- 偷袭 ----------
 function arena(seed = 7) {
@@ -2358,12 +2354,14 @@ test('强制战：必死的一击照常结算死亡；普通遭遇的必死一�
 
 test('强制战：炸弹没炸死仍被面板挡住，炸死才解除', () => {
   const s = arena();
-  const m = putMob(s, 0, { hp: 100, atk: 10 });
+  const hp = G.BOMB_DAMAGE + 1;
+  const m = putMob(s, 0, { hp, maxHp: hp, atk: 10 });
+  s.player.hp = s.player.maxHp = 40;
   s.player.bombs = 2;
   G.tapTile(s, 0);
   G.setMode(s, 'bomb');
   G.tapTile(s, 0);
-  assert.equal(m.mob.hp, 100 - G.BOMB_DAMAGE);
+  assert.equal(m.mob.hp, 1);
   assert.equal(s.pendingCombat, 0, '没炸死，战斗继续');
   assert.equal(s.forcedCombat, 0);
   G.setMode(s, 'bomb');
@@ -2375,6 +2373,7 @@ test('强制战：炸弹没炸死仍被面板挡住，炸死才解除', () => {
 
 test('偷袭：强制状态可存档往返', () => {
   const s = arena();
+  s.player.hp = s.player.maxHp = 40;
   putMob(s, 0, { atk: 10 });
   G.tapTile(s, 0);
   const back = G.deserialize(G.serialize(s));
@@ -2514,10 +2513,9 @@ test('锻膛：炸弹击杀永久提高基础伤害，普攻击杀不涨', () =>
 
 test('炸弹击杀照常结算经验与金币，引信再加五成经验', () => {
   const mk = () => {
-    const s = atFloor(G.createRun('normal', 404), 5);
-    const m = find(s, 'monster')[0];
+    const s = arena(404);
+    const m = putMob(s, 0, { hp: G.BOMB_DAMAGE, maxHp: G.BOMB_DAMAGE, gold: 7, xp: 4 });
     m.revealed = true;
-    s.player.hp = 99999;
     s.player.bombs = 1;
     G.setMode(s, 'bomb');
     return { s, m };
@@ -2529,7 +2527,7 @@ test('炸弹击杀照常结算经验与金币，引信再加五成经验', () =>
   assert.ok(k, '炸弹击杀应发出 kill 事件');
   assert.equal(k.xp, plain.m.mob.xp);
   assert.equal(plain.s.stats.kills, kills0 + 1, '炸弹击杀计入击杀数');
-  assert.ok(plain.s.player.gold > gold0 || plain.s.player.lv > lv0, '炸弹击杀照常给金币或经验');
+  assert.equal(plain.s.player.gold - gold0, plain.m.mob.gold, '炸弹击杀照常给金币');
   assert.ok(plain.s.player.xp > xp0 || plain.s.player.lv > lv0);
   assert.equal(plain.m.used, true);
 
@@ -2886,7 +2884,7 @@ test('识破状态可存档往返，旧版本存档被拒绝', () => {
   assert.equal(back.solved, true);
   assert.equal(back.solvedFlags, s.solvedFlags);
   assert.equal(back.tiles.filter((t) => !t.revealed).length, 0);
-  assert.equal(G.deserialize(JSON.stringify({ ...s, v: 7 })), null, 'v7 存档应被拒绝');
+  assert.equal(G.deserialize(JSON.stringify({ ...s, v: G.SAVE_VERSION - 1 })), null, '不兼容的前一版存档应被拒绝');
 });
 
 test('插旗不免疫偷袭：被标记的怪物翻到时照样先扣血并强制开战', () => {
@@ -2912,6 +2910,7 @@ test('插错旗后双击连锁翻出怪物：照样偷袭并强制开战；卷�
   assert.equal(s.tiles[30].n, 1, '中心格应读到 1 个威胁');
   // 把旗插到 23（其实是空地）：flagged 计数对上了，双击就会把 22 的怪连出来
   G.toggleFlag(s, 23);
+  s.player.hp = s.player.maxHp = 40;
   const hp = s.player.hp;
   const dmg = G.ambushDamage(s.player, mob.mob);
   const evs = G.chord(s, 30);
@@ -3339,11 +3338,70 @@ test('逐击：非强制遭遇会被必死的一击拦下，偷袭战才硬吃',
   assert.ok(t.mob.hp < hp0 || s.status === 'dead', '偷袭战不退让');
 });
 
+test('逐击：必死攻击被拒绝时，剧毒、护盾、回合和怪物均未改变', () => {
+  const s = arena();
+  const t = putMob(s, 0, { hp: 100, atk: 100 });
+  t.revealed = true;
+  Object.assign(s.player, { hp: 10, shield: 2, burn: { dmg: 1, turns: 2 }, poison: { dmg: 1, turns: 2 } });
+  const before = JSON.parse(G.serialize(s));
+  const f = G.previewStrike(s, t.i);
+  assert.equal(f.blocked, true);
+  assert.equal(f.statusDamage, 1);
+  assert.equal(f.statusAbsorb, 1);
+  assert.deepEqual(JSON.parse(G.serialize(s)), before, '预演必须是只读的');
+  const events = G.strike(s, t.i);
+  assert.deepEqual(events.map((e) => e.type), ['blocked']);
+  const { log, logId, ...after } = JSON.parse(G.serialize(s));
+  const { log: _log, logId: _logId, ...original } = before;
+  assert.deepEqual(after, original, '拒绝只能写反馈日志，不能推进本局');
+
+  s.forcedCombat = t.i;
+  assert.equal(G.previewStrike(s, t.i).blocked, false);
+  G.strike(s, t.i);
+  assert.equal(s.status, 'dead');
+  assert.equal(s.stats.turns, original.stats.turns + 1);
+});
+
+test('逐击：预演和实际都先结算灼烧、剧毒和到期的破甲', () => {
+  const s = arena();
+  const t = putMob(s, 0, { hp: 100, atk: 5 });
+  t.revealed = true;
+  const p = s.player;
+  Object.assign(p, { hp: 30, maxHp: 30, def: 4, shield: 3, burn: { dmg: 2, turns: 2 }, poison: { dmg: 1, turns: 2 }, defBreak: { turns: 1, amount: 2 } });
+  G.syncStatus(s);
+  const f = G.previewStrike(s, t.i);
+  assert.equal(f.blocked, false);
+  assert.equal(f.statusDamage, 1);
+  assert.equal(f.absorb, 1, '破甲已到期，下一口只消耗一点护盾');
+  const out = G.strike(s, t.i);
+  assert.equal(p.hp, 30 - f.statusDamage - f.take);
+  assert.equal(p.shield, 3 - f.statusAbsorb - f.absorb);
+  assert.equal(p.defBreak, null);
+  assert.equal(out.find((e) => e.type === 'combat').deal, f.deal);
+});
+
+test('流血匣子：理智耗尽后不发奖、不推进、不交付残钥柄', () => {
+  const s = arena();
+  const t = s.tiles[0];
+  t.kind = 'sacrifice'; t.revealed = true;
+  s.keyHandleFloor = s.floor; s.keyHandleKind = 'sacrifice';
+  Object.assign(s.player, { hp: 40, maxHp: 40, sanity: 3 });
+  const gold = s.player.gold;
+  const out = G.boxChoose(s, 0, 'reach');
+  assert.equal(s.ending, 'failure');
+  assert.equal(out.filter((e) => e.type === 'death').length, 1);
+  assert.ok(!out.some((e) => ['boxReach', 'relicGain', 'keyPart'].includes(e.type)));
+  assert.equal(s.box.stage, 0);
+  assert.equal(s.player.gold, gold);
+  assert.equal(s.keyHandle, false);
+});
+
 test('逐击：墓园的复活在逐击里也是先站起来再还手', () => {
   const s = fresh('normal', 7);
   const t = s.tiles.find((x) => x.mob && x.mob.hp > 0);
   const p = s.player;
   p.hp = p.maxHp = 500;
+  p.atk = 5; p.sanity = 75;
   Object.assign(t.mob, { hp: 5, maxHp: 40, atk: 6, def: 0, reviveHp: 8, revived: false });
   const f = G.forecastOnce(p, t.mob, G.atkOf(s));
   assert.equal(f.revive, true);
@@ -3365,6 +3423,7 @@ test('逐击：反震在它还手之后补刀，补刀击杀也先挨这一口',
   const t = s.tiles.find((x) => x.mob && x.mob.hp > 0);
   const p = s.player;
   p.hp = p.maxHp = 500;
+  p.atk = 5; p.sanity = 75; p.def = 1;
   p.thorns = 3;
   Object.assign(t.mob, { hp: 20, maxHp: 20, atk: 5, def: 1, reviveHp: 0 });
   const me = p.hp;
@@ -3376,6 +3435,7 @@ test('逐击：反震在它还手之后补刀，补刀击杀也先挨这一口',
   const t2 = s2.tiles.find((x) => x.mob && x.mob.hp > 0);
   const p2 = s2.player;
   p2.hp = p2.maxHp = 500;
+  p2.atk = 5; p2.sanity = 75; p2.def = 1;
   p2.thorns = 3;
   Object.assign(t2.mob, { hp: 6, maxHp: 20, atk: 5, def: 1, reviveHp: 0 });
   const f2 = G.forecastOnce(p2, t2.mob, G.atkOf(s2));
@@ -3412,7 +3472,7 @@ test('血气方刚：生命精粹涨血上限会跟着涨攻击，血之契扣�
   assert.equal(s.player.atk, atk1 + 4 - (Math.min(3, Math.floor(hp1 / G.RELIC_VIGOR_STEP)) - Math.min(3, Math.floor((hp1 - 8) / G.RELIC_VIGOR_STEP))));
 });
 
-test('生命精粹：永久 +10 生命上限并立即恢复，固定价', () => {
+test('生命精粹：提高生命上限并立即恢复等量生命', () => {
   const s = fresh('normal', 3);
   s.player.gold = 999; s.player.hp = 5;
   const hp0 = s.player.maxHp, p1 = G.shopPrice(s, 'elixir');
@@ -3524,7 +3584,7 @@ test('贪婪低语：连借两层也不会变成永久防御损失', () => {
   }
 });
 
-test('构筑字段可存档往返，v11 存档被拒绝', () => {
+test('构筑字段可存档往返', () => {
   const s = fresh('normal', 21);
   grantAll(s, 'vigor', 'recoilMail', 'cartographer', 'strataOath', 'bonePlate', 'vow', 'heartEater');
   s.player.gold = 999; G.buy(s, 'elixir');
@@ -3537,7 +3597,6 @@ test('构筑字段可存档往返，v11 存档被拒绝', () => {
   assert.equal(back.relicState.survey, s.relicState.survey);
   assert.equal(back.relicState.heart, s.relicState.heart);
   assert.equal(back.defDebt, 1);
-  assert.equal(G.deserialize(JSON.stringify({ ...s, v: 11 })), null, 'v11 存档应被拒绝');
 });
 
 /* ─────────── 天赋（职业） ─────────── */
@@ -3870,7 +3929,7 @@ test('日志残页：第 10 层之前没有，之后按区带掉落且本局不�
   assert.equal(G.logZoneOf(30), 'eye');
 });
 
-test('50 层结构：第 30/40 层是占位首领，第 50 层才是大地心脏', () => {
+test('50 层结构：深层首领只生成在各自关底', () => {
   assert.equal(G.MAX_FLOOR, 50);
   assert.equal(G.ACTS, 5);
   assert.equal(G.actOf(31), 4);
@@ -3886,7 +3945,7 @@ test('50 层结构：第 30/40 层是占位首领，第 50 层才是大地心脏
   }
 });
 
-test('30/40 层阶梯：收手进入普通/深入结局，继续则下行', () => {
+test('30/40 层阶梯：自动玩家无条件时返程、有条件时深入', () => {
   const s = G.createRun('normal', 710);
   s.floor = 30; G.buildFloor(s); G.ensureBoard(s, 30);
   s.bossDown = true; s.stairsFound = true;
@@ -3894,7 +3953,7 @@ test('30/40 层阶梯：收手进入普通/深入结局，继续则下行', () =
   assert.ok(offer.some((e) => e.type === 'endingOffer'));
   assert.equal(s.floor, 30);
   assert.equal(s.endingFloor, 30);
-  const leave = G.chooseEnding(s, 'leave');
+  const leave = resolveEndingOffer(s);
   assert.ok(leave.some((e) => e.type === 'win'));
   assert.equal(s.status, 'won');
   assert.equal(s.ending, 'normal');
@@ -3904,7 +3963,7 @@ test('30/40 层阶梯：收手进入普通/深入结局，继续则下行', () =
   c.bossDown = true; c.stairsFound = true;
   c.keyTooth = true; c.keyHandle = true;
   G.tryDescend(c);
-  G.chooseEnding(c, 'continue');
+  resolveEndingOffer(c);
   assert.equal(c.floor, 31);
   assert.equal(c.status, 'playing');
   assert.equal(c.keyTooth, false);
@@ -3915,7 +3974,7 @@ test('30/40 层阶梯：收手进入普通/深入结局，继续则下行', () =
   d.floor = 40; G.buildFloor(d); G.ensureBoard(d, 30);
   d.bossDown = true; d.stairsFound = true;
   G.tryDescend(d);
-  G.chooseEnding(d, 'leave');
+  resolveEndingOffer(d);
   assert.equal(d.status, 'won');
   assert.equal(d.ending, 'deep');
 
@@ -3923,7 +3982,7 @@ test('30/40 层阶梯：收手进入普通/深入结局，继续则下行', () =
   e.floor = 40; G.buildFloor(e); G.ensureBoard(e, 30);
   e.bossDown = true; e.stairsFound = true; e.crackAccepted = true;
   G.tryDescend(e);
-  G.chooseEnding(e, 'continue');
+  resolveEndingOffer(e);
   assert.equal(e.floor, 41);
   assert.equal(e.status, 'playing');
 });
@@ -4002,10 +4061,17 @@ test('残钥·齿：第 20 层首领必掉；第 30 层锁孔必须两半齐全'
   assert.equal(both.keyGateOpened, true);
 });
 
+test('旧图书馆：所有种子都给读完后的裂缝留出候选楼层', () => {
+  for (let seed = 1; seed <= 512; seed++) {
+    const floor = G.libraryFloorFor(seed);
+    assert.ok(floor >= 31 && floor < 39, `seed=${seed} 没有后一层可生成裂缝`);
+  }
+});
+
 test('旧图书馆：阅读禁书残章，理智上限 −20、生命上限 −2', () => {
   const s = G.createRun('normal', 820);
   const f = G.libraryFloorFor(s.seed);
-  assert.ok(f >= 31 && f <= 39);
+  assert.ok(f >= 31 && f <= 38);
   s.floor = f; G.buildFloor(s); G.ensureBoard(s, 30);
   const lib = find(s, 'library')[0];
   assert.ok(lib && !lib.revealed);

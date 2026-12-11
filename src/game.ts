@@ -3,7 +3,7 @@
 // 本文件保留状态机、结算与对外 API。新增怪物/事件/遗物优先改 content/*。
 // 文案一律走 i18n：本文件只产出 key 与参数，不产出任何面向玩家的字串。
 import { t as tr, ref } from './i18n.js';
-import type { Region, ShopKind, ShopItemId, RemainsKind, Rarity, EventKind, Mode, Stats, Race, EndingId, LogEntry, AltarOption, LevelStat, GameState, GameEvent, Tile, Mob, RelicDef, Difficulty, ShopItem, Tone, EventScheduleEntry, OpenOpts, KillOpts } from './game/types.js';
+import type { Region, ShopKind, ShopItemId, RemainsKind, Rarity, EventKind, Mode, Stats, Race, EndingId, LogEntry, AltarOption, LevelStat, GameState, GameEvent, Tile, Mob, RelicDef, Difficulty, ShopItem, Tone, EventScheduleEntry, OpenOpts, KillOpts, ForecastResult } from './game/types.js';
 
 import * as ContentMonsters from './game/content/monsters.js';
 import * as ContentRelics from './game/content/relics.js';
@@ -353,10 +353,11 @@ export function boxChoose(s: GameState, i: number, action: string) {
   if (stage >= BOX_STAGES.length) return out;
   const st = BOX_STAGES[stage];
   if (p.hp <= st.cost) { say(s, 'log.box.no', { cost: st.cost }, 'warn'); ev(out, 'deny'); return out; }
-  maybeKeyHandle(s, out, 'sacrifice');
   hurt(s, st.cost, out, 'sacrifice');
   if (s.status !== 'playing') return out;
   loseSanity(s, 3, out);
+  if (s.status !== 'playing') return out;
+  maybeKeyHandle(s, out, 'sacrifice');
   t.boxRelics = t.boxRelics || [];
   const rid = grantRandomRelic(s, st.rarity!, out, t.boxRelics);
   if (st.gold) addGold(s, st.gold, out);
@@ -1675,6 +1676,7 @@ function openTile(s: GameState, i: number, out: GameEvent[], opts: OpenOpts = {}
       }
       if (s.status !== 'playing') return;
       loseSanity(s, 2, out);
+      if (s.status !== 'playing') return;
       applyMobDebuff(s, t.mob!, out);
       s.pendingCombat = i;
       s.forcedCombat = i;
@@ -2188,17 +2190,8 @@ function afterKill(s: GameState, t: Tile, out: GameEvent[]) {
 }
 
 // 大地心脏的单次交换：击败当前这一场后，下一场满血接上；只有核心倒下才通关。
-function strikeHeart(s: GameState, i: number, out: GameEvent[]) {
+function strikeHeart(s: GameState, i: number, out: GameEvent[], f: ForecastResult) {
   const t = s.tiles[i], p = s.player, m = t.mob!;
-  const f = forecastOnce(p, m, atkOf(s));
-  const forced = s.forcedCombat === i;
-  // 终焉的必杀不拦：它本来就是倒计时的一部分；其余必死一击仍按普通战斗拦下。
-  if (f.lethal && !f.doomLethal && !forced) {
-    say(s, 'log.attack.lethal', 'bad');
-    ev(out, 'blocked', { i });
-    return out;
-  }
-  s.stats.turns++;
   ev(out, 'combat', { i, rounds: 1, take: f.take, deal: f.deal, revive: 0, heart: true });
   const applied = Math.min(f.deal, m.hp);
   m.hp = Math.max(0, m.hp - applied);
@@ -2221,12 +2214,14 @@ function strikeHeart(s: GameState, i: number, out: GameEvent[]) {
   if (f.counters > 0) {
     if (m.phaseId === 'tentacle') {
       loseSanity(s, HEART.tentacle.sanity, out);
+      if (s.status !== 'playing') return out;
       applyBurn(s, HEART.tentacle.burn);
       applyPoison(s, HEART.tentacle.poison);
       say(s, 'log.heart.tentacle', { sanity: HEART.tentacle.sanity, poison: HEART.tentacle.poison, burn: HEART.tentacle.burn }, 'bad');
       ev(out, 'status', { id: 'heartTentacle' });
     } else if (m.phaseId === 'core') {
       loseSanity(s, HEART.core.sanity, out);
+      if (s.status !== 'playing') return out;
       m.atk += HEART.core.grow;
       m.hp = Math.min(m.maxHp, m.hp + f.heal);
       m.doomCharge = f.doomAfter;
@@ -2249,22 +2244,44 @@ function strikeHeart(s: GameState, i: number, out: GameEvent[]) {
   return finish(s, out);
 }
 
-// 逐击结算：你砍一刀，它若还活着就还手一次；击杀不挨反击，反震跟着还手触发。
-// 整场结算仍走 attack()，供模拟与测试使用。
+// 预演回合前状态只在副本上推进。被拒绝的动作不消耗状态、护盾或回合。
+function projectCombatStart(s: GameState): GameState {
+  const p = s.player;
+  const projected: GameState = {
+    ...s, stats: { ...s.stats }, log: [],
+    player: { ...p, burn: p.burn && { ...p.burn }, poison: p.poison && { ...p.poison }, defBreak: p.defBreak && { ...p.defBreak } },
+  };
+  tickStatuses(projected, []);
+  return projected;
+}
+
+export function previewStrike(s: GameState, i: number) {
+  const m = s.tiles[i].mob!;
+  const next = projectCombatStart(s);
+  const statusLethal = next.status === 'dead';
+  const statusDamage = s.player.hp - next.player.hp;
+  const statusAbsorb = s.player.shield - next.player.shield;
+  const f = forecastOnce(next.player, m, atkOf(next));
+  if (statusLethal) Object.assign(f, {
+    deal: 0, take: 0, absorb: 0, reflect: 0, thorns: 0, counters: 0,
+    kill: false, revive: false, thornsKill: false, lethal: true, doomLethal: false,
+  });
+  return { ...f, statusDamage, statusAbsorb, blocked: f.lethal && !f.doomLethal && s.forcedCombat !== i };
+}
+
+// 逐击结算：只有接受动作后，才在实际状态上推进回合并应用刚才的预演。
 export function strike(s: GameState, i: number) {
   const out: GameEvent[] = [];
   if (s.status !== 'playing') return out;
   const t = s.tiles[i];
   if (!t || !t.mob || t.mob!.hp <= 0) return out;
   const p = s.player, m = t.mob!;
+  const f = previewStrike(s, i);
+  if (f.blocked) { say(s, 'log.attack.lethal', 'bad'); ev(out, 'blocked', { i }); return out; }
+  s.stats.turns++;
   tickStatuses(s, out);
   if (s.status !== 'playing') return out;
-  if (m.finalBoss) return strikeHeart(s, i, out);
-  const f = forecastOnce(p, m, atkOf(s));
-  const forced = s.forcedCombat === i;
-  // 普通遭遇不会被一击必死拖下水；偷袭战无路可退，只能硬吃。
-  if (f.lethal && !forced) { say(s, 'log.attack.lethal', 'bad'); ev(out, 'blocked', { i }); return out; }
-  s.stats.turns++;
+  if (m.finalBoss) return strikeHeart(s, i, out, f);
   ev(out, 'combat', { i, rounds: 1, take: f.take, deal: f.deal, revive: f.reviveHp });
 
   const before = m.hp;
@@ -2293,6 +2310,7 @@ export function strike(s: GameState, i: number) {
     hurt(s, f.take, out, 'mob', i, m.id);
     if (s.status !== 'playing') return out;
     loseSanity(s, 1, out);
+    if (s.status !== 'playing') return out;
   }
   applyMobDebuff(s, m, out);
   if (f.thorns > 0 && m.hp > 0) {
@@ -2345,6 +2363,13 @@ export function attack(s: GameState, i: number) {
   const t = s.tiles[i];
   if (!t || !t.mob || t.mob!.hp <= 0) return out;
   const p = s.player;
+  const next = projectCombatStart(s);
+  if (s.forcedCombat !== i && (next.status === 'dead' || forecast(next.player, t.mob, atkOf(next)).lethal)) {
+    s.pendingCombat = -1;
+    say(s, 'log.attack.lethal', 'bad');
+    ev(out, 'blocked', { i });
+    return out;
+  }
   tickStatuses(s, out);
   if (s.status !== 'playing') return out;
   if (t.mob!.finalBoss) return attackHeart(s, t, out);
@@ -2363,6 +2388,7 @@ export function attack(s: GameState, i: number) {
   if (f.take > 0) hurt(s, f.take, out, 'mob', i, t.mob!.id);
   if (s.status !== 'playing') return out;
   if (f.take > 0) loseSanity(s, 1, out);
+  if (s.status !== 'playing') return out;
   if (f.counters > 0) applyMobDebuff(s, t.mob!, out);
   // 墓园：预演已把第二管血算进回合与反击，这里只补一条叙事与动画，奖励仍然只结一次。
   if (t.mob!.reviveHp && !t.mob!.revived) {
@@ -2488,6 +2514,7 @@ export function robShop(s: GameState, i: number) {
   if (!t || t.kind !== 'shopRelic' || !t.robbery || s.shopRobbed) { ev(out, 'deny'); return out; }
   s.shopRobbed = true;
   loseSanity(s, 5, out);
+  if (s.status !== 'playing') return out;
   t.robbery = false;
   t.robLoot = Array.isArray(t.relicOffer!) ? t.relicOffer!.slice() : [];
   t.relicOffer! = [];

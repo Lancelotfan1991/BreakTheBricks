@@ -50,7 +50,9 @@ export function sacrificeFloorFor(seed: number): number {
   return f;
 }
 export function libraryFloorFor(seed: number): number {
-  return 31 + (hash32(seed | 0, 0x11b2) % 9); // 31–39，避开 40 层首领
+  // 裂缝只在读完之后生成的新楼层出现，给第 39 层至少留一次机会。
+  const f = 31 + (hash32(seed | 0, 0x11b2) % 9);
+  return f === 39 ? 31 + (hash32(seed | 0, 0x11b3) % 8) : f;
 }
 export function crackChanceFor(sanity: number): number {
   return sanity < 10 ? 0.6 : sanity < 20 ? 0.3 : 0;

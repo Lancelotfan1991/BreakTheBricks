@@ -1,10 +1,10 @@
 // 自动玩家：用于平衡性与稳定性验证
 // node tests/simulate.mjs [runs] [difficulty] [build] [talent]   build ∈ reason(推理流) / body(体魄流)，缺省为混合抓取；talent ∈ gladiator / brawler / treasureHunter / healer
 import {
-  createRun, tapTile, attack, usePotion, eventBuy, altarChoose, tryDescend, closePending, useDoor,
+  createRun, tapTile, strike, previewStrike, usePotion, eventBuy, altarChoose, tryDescend, closePending, useDoor,
   forecast, neighbors, canDescend, SIZE, MAX_FLOOR, shopPrice, setMode, chooseRelic, chooseLevel,
   levelChoiceStat, levelChoiceAmount, chooseTalent, atkOf, wallOpen, chooseTheme,
-  spinWheel, boxChoose, BOX_STAGES,
+  spinWheel, boxChoose, BOX_STAGES, chooseEnding, libraryChoose, crackChoose, hutEnter, remainsSearch, REMAINS_KINDS,
   toggleFlag, flagCap, flagBonusLeft, ALTAR_FLAG_BONUS, RELIC_SURVEY_CAP, EVENT_ITEMS,
   relicById, relicPrice,
 } from '../public/src/game.js';
@@ -103,7 +103,6 @@ function shopPass(s, build) {
     if (build === 'reason' && flagBonusLeft(s) > 0 && p.gold >= shopPrice(s, 'pouch') + 20 && tryBuy('pouch')) continue;
     if (build === 'body' && p.gold >= shopPrice(s, 'elixir') + 20 && tryBuy('elixir')) continue;
     if (p.gold >= shopPrice(s, 'whet') + 20 && tryBuy('whet')) continue;
-    if (p.gold >= shopPrice(s, 'plate') + 20 && tryBuy('plate')) continue;
     if (build === 'reason' && p.scrolls < 2 && p.gold >= shopPrice(s, 'scroll') + 20 && tryBuy('scroll')) continue;
     if (p.potions < 2 && tryBuy('potion')) continue;
     if (p.gold >= 100 && tryBuy('relic')) return;
@@ -191,6 +190,20 @@ function pickRelic(s, prefer) {
   return s.relicChoices.slice().sort((a, b) => val(b) - val(a))[0];
 }
 
+export function resolveEndingOffer(s) {
+  const canContinue = s.endingFloor === 30 ? s.keyTooth && s.keyHandle : s.crackAccepted;
+  return chooseEnding(s, canContinue ? 'continue' : 'leave');
+}
+
+// 整场预演仅用于策略估价；出手和面板使用同一份单击预演。
+function cheapFight(s, t, hpRatio) {
+  if (!t.revealed || !isMob(t)) return false;
+  const one = previewStrike(s, t.i);
+  if (one.blocked || one.lethal) return false;
+  const estimate = forecast(s.player, t.mob, atkOf(s));
+  return !estimate.lethal && estimate.take + one.statusDamage <= s.player.hp * hpRatio;
+}
+
 export function playRun(difficulty, seed, verbose = false, prefer = null, build = null, talent = 'gladiator') {
   const s = createRun(difficulty, seed);
   chooseTalent(s, talent);
@@ -219,6 +232,10 @@ export function playRun(difficulty, seed, verbose = false, prefer = null, build 
     if (s.levelChoices) { run(chooseLevel, pickLevel(s)); continue; }
     if (s.relicChoices) { run(chooseRelic, pickRelic(s, build || prefer)); continue; }
     if (s.themeChoices) { run(chooseTheme, pickTheme(s)); continue; }
+    if (s.endingFloor) { run(resolveEndingOffer); continue; }
+    if (s.pendingHut >= 0) { run(hutEnter, s.pendingHut); continue; }
+    if (s.pendingLibrary >= 0) { run(libraryChoose, s.pendingLibrary, 'read'); continue; }
+    if (s.pendingCrack >= 0) { run(crackChoose, s.pendingCrack, 'give'); continue; }
     if (s.pendingWheel >= 0) { run(spinWheel, s.pendingWheel); continue; }
     if (s.pendingSacrifice >= 0) {
       const st = BOX_STAGES[s.box.stage];
@@ -248,17 +265,18 @@ export function playRun(difficulty, seed, verbose = false, prefer = null, build 
     }
     if (s.pendingCombat >= 0) {
       const t = s.tiles[s.pendingCombat];
-      const f = forecast(s.player, t.mob, atkOf(s));
+      const f = previewStrike(s, t.i);
+      const mayStrike = !f.blocked && !f.lethal;
       if (s.forcedCombat === s.pendingCombat) {
         // 偷袭战无路可退：药水把血补到能扛，炸弹削到能打，最后只能硬拼
         if (f.lethal && s.player.potions > 0 && s.player.hp < s.player.maxHp) { run(usePotion); potionsUsed++; continue; }
         if (f.lethal && s.player.bombs > 0) { setMode(s, 'bomb'); run(tapTile, t.i); continue; }
-        run(attack, s.pendingCombat);
+        run(strike, s.pendingCombat);
         continue;
       }
       const must = t.kind === 'elite' || t.kind === 'boss';
-      if (!f.lethal && (f.take <= s.player.hp * 0.42 || must)) {
-        run(attack, s.pendingCombat);
+      if (mayStrike && (must || cheapFight(s, t, 0.42))) {
+        run(strike, s.pendingCombat);
       } else if (must && f.lethal && s.player.hp < s.player.maxHp && s.player.potions > 0) {
         // 先回血再考虑炸弹：炸弹现在是固定伤害，补不掉的血只能靠药水补
         run(usePotion);
@@ -267,8 +285,8 @@ export function playRun(difficulty, seed, verbose = false, prefer = null, build 
       } else if (must && f.lethal) {
         shopPass(s, build);
         if (s.player.hp < s.player.maxHp && s.player.potions > 0) { run(usePotion); continue; }
-        const f2 = forecast(s.player, t.mob, atkOf(s));
-        if (!f2.lethal) { run(attack, s.pendingCombat); continue; }
+        const f2 = previewStrike(s, t.i);
+        if (!f2.lethal) { run(strike, s.pendingCombat); continue; }
         closePending(s); blocked++;
       } else {
         closePending(s);
@@ -278,6 +296,10 @@ export function playRun(difficulty, seed, verbose = false, prefer = null, build 
     // 精英/龙王留下的遗物要自己踩上去拾取，拾取是免费的
     const drop = s.tiles.find((t) => t.relicDrop);
     if (drop) { run(tapTile, drop.i); continue; }
+    const special = s.tiles.find((t) => t.revealed && !t.used && ['hut', 'library', 'crack'].includes(t.kind));
+    if (special) { run(tapTile, special.i); continue; }
+    const remains = s.tiles.find((t) => t.revealed && !t.used && REMAINS_KINDS.includes(t.kind));
+    if (remains) { run(remainsSearch, remains.i); continue; }
     const p = s.player;
     if (flagPass(s)) continue;
     const loot = s.tiles.find((t) => t.revealed && !t.used
@@ -302,13 +324,13 @@ export function playRun(difficulty, seed, verbose = false, prefer = null, build 
       }
     }
 
-    const cheap = s.tiles.find((t) => t.revealed && isMob(t) && !forecast(p, t.mob, atkOf(s)).lethal && forecast(p, t.mob, atkOf(s)).take <= p.hp * 0.3);
-    if (cheap) { run(attack, cheap.i); continue; }
+    const cheap = s.tiles.find((t) => cheapFight(s, t, 0.3));
+    if (cheap) { run(strike, cheap.i); continue; }
 
     if (canDescend(s)) {
-      const left = s.tiles.filter((t) => t.revealed && isMob(t) && !forecast(p, t.mob, atkOf(s)).lethal && forecast(p, t.mob, atkOf(s)).take <= p.hp * 0.22);
-      if (!left.length || p.hp < p.maxHp * 0.4) { run(tryDescend); trace.push(`F${s.floor}`); continue; }
-      run(attack, left[0].i); continue;
+      const left = s.tiles.find((t) => cheapFight(s, t, 0.22));
+      if (!left || p.hp < p.maxHp * 0.4) { run(tryDescend); trace.push(`F${s.floor}`); continue; }
+      run(strike, left.i); continue;
     }
     const i = bestSafeTile(s);
     if (i < 0) {
@@ -331,7 +353,7 @@ export function playRun(difficulty, seed, verbose = false, prefer = null, build 
     run(tapTile, i);
   }
   const res = {
-    seed, difficulty, status: s.status, floor: s.floor, lv: s.player.lv, hp: s.player.hp, maxHp: s.player.maxHp,
+    seed, difficulty, status: s.status, ending: s.ending, floor: s.floor, lv: s.player.lv, hp: s.player.hp, maxHp: s.player.maxHp,
     atk: s.player.atk, def: s.player.def, kills: s.stats.kills, turns: s.stats.turns, guard,
     stuck: guard >= 12000, dmg, healed, potionsUsed, blocked, ambushes, trace: trace.join('>'), floors,
     relics: s.relics.slice(), whet: s.relicState.whet, solves, solveFlags, perfect,
