@@ -3,7 +3,7 @@
 // 本文件保留状态机、结算与对外 API。新增怪物/事件/遗物优先改 content/*。
 // 文案一律走 i18n：本文件只产出 key 与参数，不产出任何面向玩家的字串。
 import { t as tr, ref } from './i18n.js';
-import type { Region, ShopKind, ShopItemId, RemainsKind, Rarity, EventKind, Mode, Stats, Race, EndingId, LogEntry, AltarOption, LevelStat, GameState, GameEvent, Tile, Mob, Player, RelicDef, Meta, Difficulty, ShopItem, Tone, LogPage, HeartPhaseId, EventScheduleEntry, OpenOpts, KillOpts, ForecastResult } from './game/types.js';
+import type { Region, ShopKind, ShopItemId, RemainsKind, Rarity, EventKind, Mode, Stats, Race, EndingId, LogEntry, AltarOption, LevelStat, GameState, GameEvent, Tile, Mob, RelicDef, Difficulty, ShopItem, Tone, EventScheduleEntry, OpenOpts, KillOpts } from './game/types.js';
 
 import * as ContentMonsters from './game/content/monsters.js';
 import * as ContentRelics from './game/content/relics.js';
@@ -15,23 +15,23 @@ export * from './game/content/relics.js';
 export * from './game/content/events.js';
 export * from './game/content/logs.js';
 export * from './game/content/levels.js';
-const { ROSTERS, ELITES, MINIS, BOSSES, SPECIAL_BOSSES, MOB_SKILLS, mobSkills, HEART, RACES } = ContentMonsters;
+const { ROSTERS, ELITES, MINIS, BOSSES, SPECIAL_BOSSES, MOB_SKILLS, HEART, RACES } = ContentMonsters;
 const { RELICS } = ContentRelics;
-const { SHOP_KINDS, REMAINS_KINDS, EVENT_KINDS, EVENT_ITEMS, WHEEL_OUTCOMES, BOX_STAGES, BOX_BREAK_ATK, EVENT_STOCK, REMAINS_PLAYER_KEY, REMAINS_LOOT, SHOP, RELIC_PRICE, EVENT_ROLL, ALTAR_OPTIONS } = ContentEvents;
-const { LORE_CHAPTERS, loreUnlocked, LOG_FROM, LOG_CHANCE, LOG_ZONES, logZoneOf, LOG_PAGES, logPagesOf } = ContentLogs;
-const { LEVEL_DRAW_COUNT, LEVEL_REROLL_BASE, LEVEL_REROLL_STEP, LEVEL_STATS, LEVEL_WEIGHT, levelStat, levelStatName, levelChoiceStat, levelChoiceRarity, levelChoiceAmount, levelChoiceDesc, levelBonusValue, levelBonusCount, TALENTS, talentById, talentName, talentDesc, talentFlavor, talentWho, hasTalent, sanitizeMedals, awardTalentMedal, talentMedalCount } = ContentLevels;
+const { SHOP_KINDS, REMAINS_KINDS, EVENT_KINDS, EVENT_ITEMS, WHEEL_OUTCOMES, BOX_STAGES, BOX_BREAK_ATK, EVENT_STOCK, REMAINS_PLAYER_KEY, REMAINS_LOOT, SHOP, RELIC_PRICE, EVENT_ROLL } = ContentEvents;
+const { LOG_FROM, LOG_CHANCE, logZoneOf, LOG_PAGES, logPagesOf } = ContentLogs;
+const { LEVEL_DRAW_COUNT, LEVEL_REROLL_BASE, LEVEL_REROLL_STEP, LEVEL_STATS, LEVEL_WEIGHT, levelStat, levelChoiceStat, levelChoiceRarity, levelChoiceAmount, talentById, hasTalent } = ContentLevels;
 import * as Core from './game/core.js';
 export * from './game/core.js';
-const { DIFFICULTIES, difficultyName, difficultyTag, BAL, SHOP_PARAMS, COLS, ROWS, SIZE, MAX_FLOOR, BOSS_EVERY, MINI_EVERY, SAVE_VERSION, isBossFloor, isFinalFloor, ENDING_IDS, ACTS, THEMED_ACTS, THEMES, actOf, zoneDepth, themeOf, themeAt, themeName, themeDesc, actTitle, actLine, themeIcon, themePairFor, START_FLAGS, SHOP_ELIXIR_HP, BOMB_DAMAGE, SHIELD_CAP, SHIELD_POTION_GAIN, RELIC_SHIELD_LANTERN, RELIC_SHIELD_CORE_BONUS, SANITY_MAX, SANITY_START, SANITY_VALOR, SANITY_PANIC, SANITY_DESPAIR, BURN_TURNS, BURN_DMG, POISON_TURNS, DEFBREAK_TURNS, FOCUS_TURNS, SOLVE_DEF_CUT, SOLVE_FLAG_GOLD, SOLVE_PERFECT_XP, RELIC_SIEGE_CAP, RELIC_MORALE_CAP, RELIC_MIND_XP, RELIC_MIND_DEF, RELIC_SURVEY_CAP, RELIC_VIGOR_STEP, RELIC_VIGOR_CAP, RELIC_RECOIL, STRATA_DEF, STRATA_HP, HAZARD_TICK, WALL_MIN_FLOOR, WALL_MIN, WALL_MAX, RULES, FIRE_BASE, FIRE_F, FIRE_CAP, INFERNO_FIRE_PATCHES, TOTEM_MAGIC_CHARGES, TOTEM_MAGIC_BASE, TOTEM_MAGIC_F, TOTEM_DEATH_ATK_STEP, TOTEM_DEATH_DEF_STEP, SUMMON_TOTEM_CHARGES, TOTEM_CYCLE, GRAVE_REVIVE_PCT, DOOR_MIN_FLOOR, DOOR_BACK, SHOP_PRICE_FLOOR1, SHOP_PRICE_STEP, SHOP_PRICE_FULL_FLOOR, shopDepthMult } = Core;
+const { DIFFICULTIES, BAL, SHOP_PARAMS, COLS, ROWS, SIZE, MAX_FLOOR, BOSS_EVERY, MINI_EVERY, SAVE_VERSION, isBossFloor, isFinalFloor, ENDING_IDS, ACTS, THEMED_ACTS, THEMES, actOf, zoneDepth, themeAt, themePairFor, START_FLAGS, SHOP_ELIXIR_HP, BOMB_DAMAGE, SHIELD_CAP, SHIELD_POTION_GAIN, RELIC_SHIELD_LANTERN, RELIC_SHIELD_CORE_BONUS, SANITY_MAX, SANITY_START, SANITY_VALOR, SANITY_PANIC, SANITY_DESPAIR, BURN_TURNS, BURN_DMG, POISON_TURNS, DEFBREAK_TURNS, FOCUS_TURNS, SOLVE_DEF_CUT, SOLVE_FLAG_GOLD, SOLVE_PERFECT_XP, RELIC_SIEGE_CAP, RELIC_MORALE_CAP, RELIC_MIND_XP, RELIC_MIND_DEF, RELIC_SURVEY_CAP, RELIC_VIGOR_STEP, RELIC_VIGOR_CAP, RELIC_RECOIL, STRATA_DEF, STRATA_HP, HAZARD_TICK, WALL_MIN_FLOOR, WALL_MIN, WALL_MAX, RULES, FIRE_BASE, FIRE_F, FIRE_CAP, INFERNO_FIRE_PATCHES, TOTEM_MAGIC_CHARGES, TOTEM_MAGIC_BASE, TOTEM_MAGIC_F, TOTEM_DEATH_ATK_STEP, TOTEM_DEATH_DEF_STEP, SUMMON_TOTEM_CHARGES, TOTEM_CYCLE, GRAVE_REVIVE_PCT, DOOR_BACK, shopDepthMult } = Core;
 import * as M_rng from './game/rng.js';
 export * from './game/rng.js';
-const { rand, ri, pick, shuffle, hash32, doorFloorFor, hiddenEventFloor, wheelFloorFor, sacrificeFloorFor, libraryFloorFor, crackChanceFor, hutFloorFor, grantLogPage } = M_rng;
+const { rand, ri, pick, shuffle, hash32, doorFloorFor, wheelFloorFor, sacrificeFloorFor, libraryFloorFor, crackChanceFor, hutFloorFor, grantLogPage } = M_rng;
 import * as M_geometry from './game/geometry.js';
 export * from './game/geometry.js';
-const { idx, xy, neighbors, isThreat, isMobKind, liveHidden, hiddenThreatCount, recalc } = M_geometry;
+const { idx, xy, neighbors, isThreat, isMobKind, hiddenThreatCount, recalc } = M_geometry;
 import * as M_combatMath from './game/combatMath.js';
 export * from './game/combatMath.js';
-const { hitDamage, visibleMobs, MINI_PIERCE, mobPierce, incoming, ambushDamage, heartStageMob, heartForecastOnce, heartForecast, forecast, forecastOnce } = M_combatMath;
+const { visibleMobs, ambushDamage, heartStageMob, forecast, forecastOnce } = M_combatMath;
 
 export const shieldGain = (s: GameState) => SHIELD_POTION_GAIN + (s && hasRelic(s, 'shieldCore') ? RELIC_SHIELD_CORE_BONUS : 0);
 export function gainShield(s: GameState, n: number, out: GameEvent[]) {
@@ -796,7 +796,7 @@ function planKeyHandleSource(s: GameState) {
 }
 
 // 宝箱数量：本身不再按层刷，只有寻宝铃这类「额外宝箱」来源；精英/关底 Boss 掉的箱子另算
-export function planChestCount(f: number, loot: number, extra: number = 0) {
+export function planChestCount(extra: number = 0) {
   return Math.max(0, extra);
 }
 
@@ -811,7 +811,7 @@ function planFloor(s: GameState, f: number, d: Difficulty) {
   const traps = Math.min(6, Math.max(1, Math.round((1 + f * 0.35) * d.threat)));
   const extraChests = hasRelic(s, 'treasureBell') ? RELIC_BELL_CHEST : 0;
   // 宝箱只装「值得开」的东西（永久属性 / 大额金币 / 小概率遗物），数量减半。
-  const chests = planChestCount(f, d.loot, extraChests);
+  const chests = planChestCount(extraChests);
   // 消耗品直接摆在地板上：药水 / 炸弹 / 卷轴，翻开后点一下就能拿
   const drops = Math.max(2, Math.round((1.8 + f * 0.1) * d.loot));
   // 火只铺在灼热地狱的普通层；图腾按区内的固定轮换出现，Boss 层三座齐上；
@@ -1413,13 +1413,6 @@ function openLevelOffer(s: GameState, out: GameEvent[]) {
   s.levelReroll = 0;
   say(s, 'log.level.offer', 'magic');
   return ev(out, 'levelOffer', { ids: s.levelChoices });
-}
-
-// 一次获得多级时排队：当前批选完才翻出下一批，奖励不会叠成一个抽屉。
-function offerLevel(s: GameState, out: GameEvent[]) {
-  s.levelOffers = (s.levelOffers || 0) + 1;
-  if (Array.isArray(s.levelChoices)) return out;
-  return openLevelOffer(s, out);
 }
 
 export const levelRerollCost = (s: GameState) => LEVEL_REROLL_BASE + LEVEL_REROLL_STEP * (s.levelReroll || 0);

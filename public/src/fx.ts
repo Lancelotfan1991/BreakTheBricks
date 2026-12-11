@@ -1,20 +1,43 @@
 // 粒子 / 浮字 / 震屏 —— 单一 rAF 循环
-const canvas = document.getElementById('fx');
-const ctx = canvas.getContext('2d');
+const canvas = document.getElementById('fx') as HTMLCanvasElement;
+const ctx = canvas.getContext('2d')!;
 let W = 0, H = 0, dpr = 1;
-const parts = [];
-const motes = [];
+
+interface Mote {
+  x: number; y: number; r: number; vy: number; vx: number; a: number; ph: number; c: string;
+}
+
+type ParticleShape = 'dot' | 'ring' | 'shard' | 'star';
+
+interface Particle {
+  x: number; y: number; vx: number; vy: number; g: number; drag: number;
+  s: number; c: string; life: number; max: number; shape: ParticleShape;
+  rot: number; spin: number; r0: number; grow: number;
+}
+
+interface EmitOpts {
+  count?: number; angle?: number | null; spread?: number; speed?: number; life?: number;
+  jitter?: number; lift?: number; gravity?: number; drag?: number; size?: number;
+  colors?: string[] | string; shape?: ParticleShape; r0?: number; grow?: number;
+}
+
+interface Point { x: number; y: number }
+
+interface FlyOpts { cls?: string; duration?: number; onArrive?: () => void }
+
+const parts: Particle[] = [];
+const motes: Mote[] = [];
 let running = false;
 let reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-const IMPACT = { tick: 'LIGHT', light: 'LIGHT', medium: 'MEDIUM', heavy: 'HEAVY' };
-const WEB_MS = { tick: 8, light: 12, medium: 24, heavy: 45 };
-function nativeHaptics() {
+const IMPACT: Record<string, string> = { tick: 'LIGHT', light: 'LIGHT', medium: 'MEDIUM', heavy: 'HEAVY' };
+const WEB_MS: Record<string, number> = { tick: 8, light: 12, medium: 24, heavy: 45 };
+function nativeHaptics(): CapacitorHapticsPlugin | null {
   const c = window.Capacitor;
-  return c && c.isNativePlatform && c.isNativePlatform() && c.Plugins ? c.Plugins.Haptics : null;
+  return c && c.isNativePlatform && c.isNativePlatform() && c.Plugins ? c.Plugins.Haptics ?? null : null;
 }
 
-function resize() {
+function resize(): void {
   // 全屏画布每帧重绘，dpr 封顶 1.5 就够了：粒子都是软边光点，再高只是白烧填充率
   dpr = Math.min(devicePixelRatio || 1, 1.5);
   W = innerWidth; H = innerHeight;
@@ -26,12 +49,12 @@ function resize() {
   seedMotes();
 }
 
-function seedMotes() {
+function seedMotes(): void {
   motes.length = 0;
   const n = reduced ? 0 : Math.round(Math.min(34, (W * H) / 26000));
   for (let i = 0; i < n; i++) motes.push(newMote(true));
 }
-function newMote(anywhere) {
+function newMote(anywhere: boolean): Mote {
   const pal = ['255,171,46', '160,107,255', '63,224,255', '255,213,74'];
   return {
     x: Math.random() * W,
@@ -45,7 +68,7 @@ function newMote(anywhere) {
   };
 }
 
-function loop() {
+function loop(): void {
   ctx.clearRect(0, 0, W, H);
   const t = performance.now() / 1000;
   for (const m of motes) {
@@ -88,9 +111,9 @@ function loop() {
   requestAnimationFrame(loop);
 }
 
-function start() { if (running) return; running = true; requestAnimationFrame(loop); }
+function start(): void { if (running) return; running = true; requestAnimationFrame(loop); }
 
-function emit(x, y, o = {}) {
+function emit(x: number, y: number, o: EmitOpts = {}): void {
   if (reduced) return;
   const n = o.count ?? 12;
   for (let i = 0; i < n; i++) {
@@ -112,22 +135,22 @@ function emit(x, y, o = {}) {
 }
 
 export const fx = {
-  init() { resize(); addEventListener('resize', resize, { passive: true }); start(); },
-  center(el) { const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; },
-  dust(x, y) { emit(x, y, { count: 9, colors: ['#6b5480', '#4a3a5c', '#8a6ea8'], speed: 1.7, size: 2.4, life: 26, gravity: 0.13 }); },
-  blood(x, y) { emit(x, y, { count: 18, colors: ['#ff3b5c', '#ff7a3d', '#a81338'], speed: 3.6, size: 3.2, life: 32, gravity: 0.22, shape: 'dot' }); },
-  shards(x, y) { emit(x, y, { count: 14, colors: ['#8a6ea8', '#5c4470', '#c9a3ff'], speed: 3.2, size: 5, life: 40, gravity: 0.3, shape: 'shard' }); },
-  coins(x, y) { emit(x, y, { count: 14, colors: ['#ffd54a', '#ffab2e', '#fff3c4'], speed: 2.8, size: 3, life: 42, gravity: 0.2, lift: 1.6, shape: 'star' }); },
-  heal(x, y) { emit(x, y, { count: 16, colors: ['#7dff5a', '#39d353', '#d6ffcc'], speed: 1.5, size: 2.8, life: 46, gravity: -0.05, drag: 0.97 }); },
-  magic(x, y) { emit(x, y, { count: 20, colors: ['#ff4fd8', '#a06bff', '#3fe0ff'], speed: 2.6, size: 2.8, life: 44, gravity: -0.02, drag: 0.96 }); },
-  boom(x, y) {
+  init(): void { resize(); addEventListener('resize', resize, { passive: true }); start(); },
+  center(el: Element): Point { const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; },
+  dust(x: number, y: number): void { emit(x, y, { count: 9, colors: ['#6b5480', '#4a3a5c', '#8a6ea8'], speed: 1.7, size: 2.4, life: 26, gravity: 0.13 }); },
+  blood(x: number, y: number): void { emit(x, y, { count: 18, colors: ['#ff3b5c', '#ff7a3d', '#a81338'], speed: 3.6, size: 3.2, life: 32, gravity: 0.22, shape: 'dot' }); },
+  shards(x: number, y: number): void { emit(x, y, { count: 14, colors: ['#8a6ea8', '#5c4470', '#c9a3ff'], speed: 3.2, size: 5, life: 40, gravity: 0.3, shape: 'shard' }); },
+  coins(x: number, y: number): void { emit(x, y, { count: 14, colors: ['#ffd54a', '#ffab2e', '#fff3c4'], speed: 2.8, size: 3, life: 42, gravity: 0.2, lift: 1.6, shape: 'star' }); },
+  heal(x: number, y: number): void { emit(x, y, { count: 16, colors: ['#7dff5a', '#39d353', '#d6ffcc'], speed: 1.5, size: 2.8, life: 46, gravity: -0.05, drag: 0.97 }); },
+  magic(x: number, y: number): void { emit(x, y, { count: 20, colors: ['#ff4fd8', '#a06bff', '#3fe0ff'], speed: 2.6, size: 2.8, life: 44, gravity: -0.02, drag: 0.96 }); },
+  boom(x: number, y: number): void {
     emit(x, y, { count: 30, colors: ['#ffab2e', '#ff5a1e', '#ffd54a', '#6b5480'], speed: 5.2, size: 4, life: 40, gravity: 0.24 });
     emit(x, y, { count: 2, colors: ['#ffd27a'], speed: 0, life: 24, shape: 'ring', r0: 8, grow: 62, gravity: 0 });
   },
-  ring(x, y, color = '#ffd54a', grow = 90) { emit(x, y, { count: 2, colors: [color], speed: 0, life: 32, shape: 'ring', r0: 10, grow, gravity: 0 }); },
-  portal(x, y) { emit(x, y, { count: 22, colors: ['#3fe0ff', '#a06bff', '#ffffff'], speed: 2.2, size: 2.6, life: 52, gravity: -0.08, drag: 0.95 }); },
+  ring(x: number, y: number, color = '#ffd54a', grow = 90): void { emit(x, y, { count: 2, colors: [color], speed: 0, life: 32, shape: 'ring', r0: 10, grow, gravity: 0 }); },
+  portal(x: number, y: number): void { emit(x, y, { count: 22, colors: ['#3fe0ff', '#a06bff', '#ffffff'], speed: 2.2, size: 2.6, life: 52, gravity: -0.08, drag: 0.95 }); },
 
-  float(x, y, text, cls = 'dmg') {
+  float(x: number, y: number, text: string, cls = 'dmg'): void {
     const el = document.createElement('div');
     el.className = 'float ' + cls;
     el.textContent = text;
@@ -137,7 +160,7 @@ export const fx = {
     setTimeout(() => el.remove(), 1050);
   },
   // 物品从格子抛物线飞进背包位；只动 transform/opacity，交给合成器，不触发重排
-  fly(from, to, icon, o = {}) {
+  fly(from: Point, to: Point, icon: string, o: FlyOpts = {}): void {
     const el = document.createElement('div');
     el.className = 'fly ' + (o.cls || '');
     el.innerHTML = `<svg class="ic" aria-hidden="true"><use href="#i-${icon}"/></svg>`;
@@ -157,7 +180,7 @@ export const fx = {
     a.onfinish = arrive;
     a.oncancel = arrive;
   },
-  shake(el, power = '') {
+  shake(el: HTMLElement | null, power = ''): void {
     if (reduced || !el) return;
     const cls = power === 'heavy' ? 'shake-heavy' : 'shake';
     el.classList.remove('shake', 'shake-heavy');
@@ -165,26 +188,26 @@ export const fx = {
     el.classList.add(cls);
     setTimeout(() => el.classList.remove(cls), power === 'heavy' ? 520 : 380);
   },
-  flash(kind) {
-    const el = document.getElementById('flash');
+  flash(kind: string): void {
+    const el = document.getElementById('flash')!;
     el.className = 'flash';
-    void el.offsetWidth;
+    void (el as HTMLElement).offsetWidth;
     el.classList.add(kind);
     setTimeout(() => { el.className = 'flash'; }, 640);
   },
-  buzz(ms) {
+  buzz(ms: number): void {
     if (!navigator.vibrate || reduced) return;
     if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return;
     try { navigator.vibrate(ms); } catch {}
   },
   // App 壳的 WebView 不提供 navigator.vibrate，改走 Capacitor 原生马达；网页回退振动 API。
-  haptic(level = 'light') {
+  haptic(level = 'light'): void {
     if (reduced) return;
     const h = nativeHaptics();
     if (h) { h.impact({ style: IMPACT[level] || 'LIGHT' }).catch(() => {}); return; }
     fx.buzz(WEB_MS[level] ?? 12);
   },
-  rumble(ms) {
+  rumble(ms: number): void {
     if (reduced) return;
     const h = nativeHaptics();
     if (h) { h.vibrate({ duration: ms }).catch(() => {}); return; }

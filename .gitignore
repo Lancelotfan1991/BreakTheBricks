@@ -20,3 +20,6 @@ tools/.game.js.orig
 tools/shots/
 tools/icon-preview.html
 tools/icon-report.json
+
+# tsc 产物：与 .ts 同目录输出，不入库；dev/test/sim/deploy/apk 均由 pre* 钩子先编译
+public/src/**/*.js

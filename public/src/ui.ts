@@ -2,17 +2,42 @@ import * as G from './game.js';
 import { t as tr } from './i18n.js';
 import { audio } from './audio.js';
 import { fx } from './fx.js';
+import type { GameState, GameEvent, Tile, Mob, RelicDef, EndingId, Mode, ShopKind, ForecastResult } from './game/types.js';
 
-const $ = (s) => document.querySelector(s);
+type MetaRecord = {
+  wins: number; runs: number; deep: number;
+  medals: Record<string, boolean>; logs: Record<string, number>; endings: Record<string, boolean>;
+}
+interface TileButton extends HTMLButtonElement { _sig?: string; _n?: number }
+interface TileView { cls: string; inner: string; n: number; label: string }
+interface HeldTile extends TileView { flag: boolean }
+interface Point { x: number; y: number }
+interface FlyDef { icon: string; sel: string; cls: string; color: string }
+// 事件总线是异构的：同一条 GameEvent 在不同 type 下携带不同载荷，这里按 UI 用到的字段统一声明
+interface FxEvent {
+  type: string;
+  i: number; at: number; amount: number; dmg: number; left: number; cap: number; cost: number; lv: number; xp: number;
+  on: boolean; boss: boolean; source: string; kind: string; id: string; item: string; phase: string;
+  tiles: number[]; flagged: number[]; count: number; perfect: boolean; mob: Mob;
+  [key: string]: unknown;
+}
+interface ExchangeSnap { i: number; mob: number; me: number; mobMax: number; meMax: number }
+interface RemainsLootView { type: string; n?: number; id?: string; relic?: string }
+interface HutResult { page?: string; picks?: string[]; hp?: number; sane?: number; gold?: number; [key: string]: unknown }
+interface StatusInfo { name: string; desc: string; now: string | boolean | null | undefined }
+
+const END_ICON: Record<EndingId, string> = { failure: 'skull', normal: 'gate', deep: 'stairs', perfect: 'heart' };
+
+const $ = (s: string): HTMLElement => document.querySelector(s) as HTMLElement;
 const RUN_KEY = 'bbr.run';
 const META_KEY = 'bbr.meta';
 const SEEN_KEY = 'bbr.seen';
 
-const el = {
+const el: Record<string, HTMLElement> = {
   title: $('#screen-title'), game: $('#screen-game'), board: $('#board'), wrap: $('#boardWrap'),
-  frame: document.querySelector('.board-frame'),
+  frame: $('.board-frame'),
   floorNum: $('#floorNum'), floorName: $('#floorName'), floorSub: $('#floorSub'),
-  hpFill: $('#hpFill'), hpText: $('#hpText'), hpBar: document.querySelector('.hud-hp'), hpCells: $('#hpCells'),
+  hpFill: $('#hpFill'), hpText: $('#hpText'), hpBar: $('.hud-hp'), hpCells: $('#hpCells'),
   shieldChip: $('#shieldChip'), shieldVal: $('#shieldVal'),
   dollChip: $('#dollChip'),
   sanityBtn: $('#sanityBtn'), sanityText: $('#sanityText'), statusChips: $('#statusChips'),
@@ -20,7 +45,7 @@ const el = {
   atk: $('#atkVal'), def: $('#defVal'), gold: $('#goldVal'), lv: $('#lvNum'), ring: $('#xpRing'),
   threat: $('#threatVal'), threatChip: $('#threatChip'), keyChip: $('#keyChip'), keyToothChip: $('#keyToothChip'), keyHandleChip: $('#keyHandleChip'), bookChapterChip: $('#bookChapterChip'), themeChip: $('#themeChip'),
   cons: $('#actConsumables'), consLabel: $('#consLabel'), consCount: $('#consCount'), flag: $('#flagCount'),
-  log: $('#logLine'), ticker: document.querySelector('.ticker'),
+  log: $('#logLine'), ticker: $('.ticker'),
   scrim: $('#scrim'), sheet: $('#sheet'), sheetBody: $('#sheetBody'),
   toast: $('#toast'), combatPop: $('#combatPop'), floorCard: $('#floorCard'), fcDepth: $('#fcDepth'), fcName: $('#fcName'), fcAct: $('#fcAct'),
   diffGrid: $('#diffGrid'), record: $('#record'), medals: $('#medals'), btnPrimary: $('#btnPrimary'), btnNewRun: $('#btnNewRun'), actionbar: $('#actionbar'),
@@ -29,37 +54,40 @@ const el = {
   bossHp: $('#bossHp'), bossAtk: $('#bossAtk'),
 };
 
-let S = null;
-let difficulty = localStorage.getItem('bbr.diff') || 'normal';
-let meta = loadMeta();
-let tiles = [];
-let sheetKind = null;
-let lastSanityBand = null;
+// 全局唯一可变状态。函数入口用局部 const S 收窄（确定非空处用 state!），
+// 避免在几百处读点重复写断言，也让「哪些函数允许无局运行」一眼可见。
+let state: GameState | null = null;
+let difficulty: string = localStorage.getItem('bbr.diff') || 'normal';
+let meta: MetaRecord = loadMeta();
+let tiles: TileButton[] = [];
+let sheetKind: string | null = null;
+let lastSanityBand: string | null = null;
 let sheetLock = false;
 let busy = false;
 // 行囊两段式：第一次点选，第二次确认使用；抽屉重绘时靠它保住选中项
-let consSel = null;
+let consSel: string | null = null;
 // 玩家已经确认过「这层还有东西没处理，仍然下楼」
 let descendAck = false;
 let toastTimer = 0;
 // 首次开局先选天赋，选完再把玩法说明推上来，两个锁定抽屉不抢同一张 sheet
 let firstRunHelp = false;
 // 识破时状态已一次性翻完，DOM 却要按节奏回放：solveHold 暂存掀开前的砖面，solveAnim 标记本格正在掀
-let solveHold = null;
-const solveAnim = new Map();
-let solveTimers = [];
+let solveHold: Map<number, HeldTile> | null = null;
+const solveAnim = new Map<number, boolean>();
+let solveTimers: number[] = [];
 
-function loadMeta() {
+function loadMeta(): MetaRecord {
   try {
-    const m = Object.assign({ wins: 0, runs: 0, medals: {}, logs: {}, endings: {} }, JSON.parse(localStorage.getItem(META_KEY) || '{}'));
+    const m: MetaRecord = Object.assign({ wins: 0, runs: 0, deep: 0, medals: {}, logs: {}, endings: {} }, JSON.parse(localStorage.getItem(META_KEY) || '{}'));
     if (!m.endings || typeof m.endings !== 'object') m.endings = {};
     if (!m.logs || typeof m.logs !== 'object') m.logs = {};
     m.medals = G.sanitizeMedals(m.medals);
     return m;
-  } catch { return { wins: 0, runs: 0, medals: {}, endings: {} }; }
+  } catch { return { wins: 0, runs: 0, deep: 0, medals: {}, logs: {}, endings: {} }; }
 }
 function saveMeta() { localStorage.setItem(META_KEY, JSON.stringify(meta)); }
 function saveRun() {
+  const S = state;
   if (S && S.status === 'playing') localStorage.setItem(RUN_KEY, G.serialize(S));
   else localStorage.removeItem(RUN_KEY);
 }
@@ -78,9 +106,8 @@ function fitBoard() {
 }
 
 /* ─────────── 棋盘渲染 ─────────── */
-const ICON = { monster: null, elite: 'guardian', boss: 'dragon', trap: 'trap', chest: 'chest', potion: 'potion', altar: 'altar', stairs: 'stairs' };
-const svg = (id, cls = 'ic') => `<svg class="${cls}" aria-hidden="true"><use href="#i-${id}"/></svg>`;
-const sanityBand = (n) => n > G.SANITY_VALOR ? 'silent' : n >= G.SANITY_PANIC ? 'sway' : n >= G.SANITY_DESPAIR ? 'whisper' : 'hear';
+const svg = (id: string, cls = 'ic') => `<svg class="${cls}" aria-hidden="true"><use href="#i-${id}"/></svg>`;
+const sanityBand = (n: number) => n > G.SANITY_VALOR ? 'silent' : n >= G.SANITY_PANIC ? 'sway' : n >= G.SANITY_DESPAIR ? 'whisper' : 'hear';
 function resetSanityFx() {
   const fx = $('#sanityFx');
   if (fx) { fx.style.setProperty('--fog-g', '0'); fx.style.setProperty('--fog-b', '0'); fx.style.setProperty('--fog-r', '0'); }
@@ -94,7 +121,7 @@ function buildBoard() {
   tiles = [];
   const frag = document.createDocumentFragment();
   for (let i = 0; i < G.SIZE; i++) {
-    const b = document.createElement('button');
+    const b = document.createElement('button') as TileButton;
     b.className = 'tile tile-hidden';
     b.type = 'button';
     b.dataset.i = String(i);
@@ -107,7 +134,8 @@ function buildBoard() {
   fitBoard();
 }
 
-function bindTile(b, i) {
+function bindTile(b: TileButton, i: number) {
+  const S = state!;
   let timer = 0, longed = false, sx = 0, sy = 0;
   const clear = () => { clearTimeout(timer); timer = 0; };
   b.addEventListener('pointerdown', (e) => {
@@ -130,11 +158,12 @@ function bindTile(b, i) {
   b.addEventListener('click', () => { if (longed) { longed = false; return; } doTap(i); });
 }
 
-const numBadge = (n) => `<span class="tile-num${n ? '' : ' tile-zero'}">${n}</span>`;
+const numBadge = (n: number) => `<span class="tile-num${n ? '' : ' tile-zero'}">${n}</span>`;
 // 图标格左上角的邻格威胁数：解完一层后不再画暗 0（和其它格一致）
-const iconNum = (n) => (n || !S.solved) ? numBadge(n) : '';
+const iconNum = (n: number) => (n || !state!.solved) ? numBadge(n) : '';
 
-function tileView(t) {
+function tileView(t: Tile): TileView {
+  const S = state!;
   const rev = t.revealed;
   let cls = 'tile', inner = '', n = 0, label = G.tileLabel(t);
   if (!rev) {
@@ -175,7 +204,7 @@ function tileView(t) {
     if (!t.used) {
       inner += kind === 'death'
         ? `<span class="tile-aura">${svg('skull')}</span>`
-        : `<span class="tile-charge">${t.totem.charges}</span>`;
+        : `<span class="tile-charge">${t.totem!.charges!}</span>`;
     }
     return { cls, inner, n, label };
   }
@@ -253,7 +282,8 @@ function tileView(t) {
   return { cls, inner, n, label };
 }
 
-function renderBoard(popSet) {
+function renderBoard(popSet?: Set<number>) {
+  const S = state!;
   for (let i = 0; i < G.SIZE; i++) {
     const t = S.tiles[i], b = tiles[i];
     const held = solveHold && solveHold.get(i);
@@ -288,16 +318,17 @@ function renderBoard(popSet) {
 }
 
 /* ─────────── HUD ─────────── */
-let prev = {};
-let prevFlag = null;
-function bump(node) { node.classList.remove('bump'); void node.offsetWidth; node.classList.add('bump'); setTimeout(() => node.classList.remove('bump'), 460); }
+let prev: Record<string, number> = {};
+let prevFlag: number | null = null;
+function bump(node: HTMLElement) { node.classList.remove('bump'); void node.offsetWidth; node.classList.add('bump'); setTimeout(() => node.classList.remove('bump'), 460); }
 
 /* ─────────── 龙王血条 ─────────── */
 let bossAnnounced = false;
 let bossDying = false;
 let bossShown = false;
 
-function bossTile() {
+function bossTile(): Tile | null {
+  const S = state;
   if (!S || !S.tiles) return null;
   return S.tiles.find((t) => t.kind === 'boss' && t.revealed && t.mob && t.mob.hp > 0) || null;
 }
@@ -320,7 +351,7 @@ function updateBossBar() {
   // 龙王倒下后红雾留到结算，别在击杀瞬间突然褪色
   document.body.classList.toggle('boss-floor', !!t || bossDying);
   if (!t) return;
-  const m = t.mob;
+  const m = t.mob!;
   el.bossName.textContent = G.mobDisplayName(m);
   el.bossFill.style.transform = `scaleX(${Math.max(0, m.hp / m.maxHp)})`;
   paintCells(el.bossCells, m.hp, m.maxHp);
@@ -344,10 +375,10 @@ function announceBoss() {
   fx.magic(c.x, c.y);
   b.classList.add('boss-in');
   setTimeout(() => b.classList.remove('boss-in'), 1300);
-  toast(tr('ui.toast.boss', { name: G.mobDisplayName(t.mob) }), 'magic');
+  toast(tr('ui.toast.boss', { name: G.mobDisplayName(t.mob!) }), 'magic');
 }
 
-function markBossFelled(mob) {
+function markBossFelled(mob: Mob) {
   bossDying = true;
   el.bossBar.classList.add('dying');
   el.bossFill.style.transform = 'scaleX(0)';
@@ -359,8 +390,9 @@ function markBossFelled(mob) {
 }
 
 function renderHud() {
+  const S = state!;
   const p = S.player;
-  el.floorNum.textContent = S.floor;
+  el.floorNum.textContent = String(S.floor);
   el.floorName.textContent = G.floorName(S.floor);
   el.floorSub.textContent = tr('ui.hud.depth', { n: S.floor });
   const pct = Math.max(0, p.hp / p.maxHp);
@@ -371,8 +403,8 @@ function renderHud() {
   // 角斗士的翻倍要直接写进攻击读数，否则玩家得自己心算，预演也会对不上
   const atkNow = G.atkOf(S);
   const defNow = G.defOf(S);
-  el.atk.textContent = atkNow; el.def.textContent = defNow; el.gold.textContent = p.gold;
-  const atkChip = el.atk.parentElement;
+  el.atk.textContent = String(atkNow); el.def.textContent = String(defNow); el.gold.textContent = String(p.gold);
+  const atkChip = el.atk.parentElement!;
   atkChip.classList.toggle('doubled', atkNow !== p.atk);
   atkChip.title = atkNow !== p.atk ? tr('ui.hud.atk.double', { atk: atkNow, base: p.atk }) : '';
   atkChip.setAttribute('aria-label', tr(atkNow !== p.atk ? 'ui.hud.atk.double' : 'ui.hud.atk', { atk: atkNow, base: p.atk }));
@@ -407,7 +439,7 @@ function renderHud() {
     }
   }
   lastSanityBand = band;
-  const sts = [];
+  const sts: { id: string; icon: string; val: string | number; turns: number | null; name: string }[] = [];
   if (p.burn) sts.push({ id: 'burn', icon: 'flame', val: p.burn.dmg, turns: p.burn.turns, name: tr('ui.status.burn.name') });
   if (p.poison) sts.push({ id: 'poison', icon: 'venom', val: p.poison.dmg, turns: p.poison.turns, name: tr('ui.status.poison.name') });
   if (p.defBreak) sts.push({ id: 'defBreak', icon: 'shield', val: '−' + p.defBreak.amount, turns: p.defBreak.turns, name: tr('ui.status.defBreak.name') });
@@ -422,19 +454,19 @@ function renderHud() {
     return `<button class="chip chip-status st-${st.id}" data-status="${st.id}" aria-label="${aria}"><svg class="ic"><use href="#i-${st.icon}"/></svg><b>${st.val}</b><em>${turns}</em></button>`;
   }).join('');
   el.shieldChip.hidden = !(p.shield > 0);
-  el.shieldVal.textContent = p.shield || 0;
+  el.shieldVal.textContent = String(p.shield || 0);
   if (p.shield > 0) el.shieldChip.setAttribute('aria-label', tr('ui.hud.shield.aria', { n: p.shield }));
-  const defChip = el.def.parentElement;
+  const defChip = el.def.parentElement!;
   defChip.classList.toggle('debt', S.defDebt > 0);
   defChip.title = S.defDebt > 0 ? tr('ui.hud.def.debt', { n: S.defDebt }) : '';
   defChip.setAttribute('aria-label', S.defDebt > 0
     ? tr('ui.hud.def.aria.debt', { def: defNow, n: S.defDebt })
     : tr('ui.hud.def', { def: defNow }));
-  el.lv.textContent = p.lv;
+  el.lv.textContent = String(p.lv);
   el.ring.style.strokeDashoffset = String(119.4 * (1 - p.xp / p.xpNext));
   // 剩余威胁＝还没清除的怪物与陷阱总数，是扫雷式演绎的关键读数
   const remain = S.generated ? G.remainingThreats(S) : 0;
-  el.threat.textContent = remain;
+  el.threat.textContent = String(remain);
   el.threatChip.hidden = !S.generated;
   el.threatChip.setAttribute('aria-label', tr('ui.hud.threat.aria', { n: remain }));
   const cap = G.flagCap(S);
@@ -449,8 +481,8 @@ function renderHud() {
   el.themeChip.hidden = !theme;
   if (theme) {
     el.themeChip.className = 'chip chip-theme theme-' + theme;
-    el.themeChip.querySelector('use').setAttribute('href', '#i-' + G.themeIcon(theme));
-    el.themeChip.querySelector('b').textContent = G.themeName(theme);
+    el.themeChip.querySelector('use')!.setAttribute('href', '#i-' + G.themeIcon(theme));
+    el.themeChip.querySelector('b')!.textContent = G.themeName(theme);
     el.themeChip.setAttribute('aria-label', tr('ui.hud.theme.aria', { name: G.themeName(theme), desc: G.themeDesc(theme) }));
   }
   el.wrap.dataset.theme = theme || '';
@@ -458,31 +490,31 @@ function renderHud() {
   const totalCons = p.potions + p.bombs + p.scrolls + (p.antidotes || 0) + (p.magicPotions || 0);
   const consMode = S.mode === 'bomb' || S.mode === 'scroll' ? S.mode : '';
   const consN = consMode === 'bomb' ? p.bombs : consMode === 'scroll' ? p.scrolls : totalCons;
-  el.cons.querySelector('use').setAttribute('href', '#i-' + (consMode || 'bag'));
+  el.cons.querySelector('use')!.setAttribute('href', '#i-' + (consMode || 'bag'));
   el.consLabel.textContent = tr(consMode === 'bomb' ? 'ui.act.bomb' : consMode === 'scroll' ? 'ui.act.scroll' : 'ui.act.consumables');
-  el.consCount.textContent = consN;
+  el.consCount.textContent = String(consN);
   el.cons.classList.toggle('is-on', !!consMode);
   el.cons.classList.toggle('empty', consN === 0);
   el.cons.setAttribute('aria-label', tr('ui.cons.aria', { n: totalCons }));
   // 标记按钮右上角＝还能插几面旗，和卷轴/炸弹/药水的角标同一套语言
   const flagLeft = Math.max(0, cap - S.flags);
-  el.flag.textContent = flagLeft;
-  el.flag.parentElement.classList.toggle('empty', flagLeft === 0);
-  el.flag.parentElement.setAttribute('aria-label', tr('ui.hud.flag.aria', { left: flagLeft, cap }));
-  if (prevFlag != null && prevFlag !== flagLeft) bump(el.flag.parentElement);
+  el.flag.textContent = String(flagLeft);
+  el.flag.parentElement!.classList.toggle('empty', flagLeft === 0);
+  el.flag.parentElement!.setAttribute('aria-label', tr('ui.hud.flag.aria', { left: flagLeft, cap }));
+  if (prevFlag != null && prevFlag !== flagLeft) bump(el.flag.parentElement!);
   prevFlag = flagLeft;
-  const shown = { atk: atkNow, def: p.def, gold: p.gold, lv: p.lv };
-  for (const k of ['atk', 'def', 'gold', 'lv']) if (prev[k] != null && prev[k] !== shown[k]) bump(el[k].parentElement.classList.contains('chip') ? el[k].parentElement : el.lv.parentElement);
+  const shown: Record<string, number> = { atk: atkNow, def: p.def, gold: p.gold, lv: p.lv };
+  for (const k of ['atk', 'def', 'gold', 'lv']) if (prev[k] != null && prev[k] !== shown[k]) bump(el[k].parentElement!.classList.contains('chip') ? el[k].parentElement! : el.lv.parentElement!);
   prev = shown;
 
   // 下行入口只有棋盘上的阶梯格本身：阶梯是明牌，锁着的阶梯自带锁标与提示文案，
   // 底部再放一个常驻按钮只是重复入口（且大多数时候是禁用态），这里不再同步它。
-  for (const b of el.actionbar.querySelectorAll('[data-mode]')) b.classList.toggle('is-on', b.dataset.mode === S.mode);
+  for (const b of el.actionbar.querySelectorAll<HTMLElement>('[data-mode]')) b.classList.toggle('is-on', b.dataset.mode === S.mode);
 
   const last = S.log[S.log.length - 1];
   if (last && el.log.dataset.id !== String(last.id)) {
     el.log.dataset.id = String(last.id);
-    el.log.textContent = tr(last.k, last.p);
+    el.log.textContent = tr(last.k, last.p ?? undefined);
     el.ticker.className = 'ticker t-' + last.tone;
     el.log.classList.remove('in'); void el.log.offsetWidth; el.log.classList.add('in');
   }
@@ -490,7 +522,7 @@ function renderHud() {
 }
 
 // 血条分格：一格 = 1 颗心；上限超过 20 时一格代表 2+ 颗，保证格子数不超过 20
-function paintCells(box, hp, maxHp) {
+function paintCells(box: HTMLElement, hp: number, maxHp: number) {
   if (!box) return;
   const max = Math.max(1, maxHp);
   const seg = max <= 20 ? 1 : Math.ceil(max / 20);
@@ -502,22 +534,23 @@ function paintCells(box, hp, maxHp) {
   const cells = box.children;
   for (let k = 0; k < count; k++) {
     const filled = Math.max(0, Math.min(1, (hp - k * seg) / seg));
-    const bar = cells[k].firstElementChild;
+    const bar = cells[k].firstElementChild as HTMLElement | null;
     if (bar) bar.style.width = `${filled * 100}%`;
     cells[k].classList.toggle('empty', filled <= 0);
   }
 }
 
-function render(popSet) {
+function render(popSet?: Set<number>) {
+  const S = state;
   // 纪事解锁看「抵达过的最深层」：跨局累计、只增不减，存在 bbr.meta 里
   if (S && S.floor > (meta.deep || 0)) { meta.deep = S.floor; saveMeta(); }
   renderBoard(popSet); renderHud(); renderRelics(); announceBoss();
 }
 
 /* ─────────── 遗物 ─────────── */
-const rarityColor = (r) => G.RELIC_RARITY[r.rarity].color;
+const rarityColor = (r: RelicDef) => G.RELIC_RARITY[r.rarity].color;
 
-function relicNote(s, r) {
+function relicNote(s: GameState, r: RelicDef) {
   if (r.id === 'whetSoul') return `${s.relicState.whet}/${G.RELIC_WHET_CAP}`;
   if (r.id === 'carefulStep') return `${s.relicState.trapWard}`;
   if (r.id === 'momentum') return s.relicState.firstKill ? tr('ui.relic.note.used') : tr('ui.relic.note.ready');
@@ -528,8 +561,9 @@ function relicNote(s, r) {
 }
 
 function renderRelics() {
+  const S = state!;
   const list = S.relics;
-  const t = S.talent ? G.talentById(S.talent) : null;
+  const t = S.talent ? G.talentById(S.talent!)! : null;
   el.relicBar.hidden = false;
   // 天赋占首格：它是整局的「职业」，不参与遗物池与图鉴
   const tChip = t ? `<button class="relic-chip relic-talent" data-act="bonus" style="--rc:${t.color}" aria-label="${tr('ui.talent.chip.aria', { name: G.talentName(t), desc: G.talentDesc(t) })}">
@@ -538,7 +572,7 @@ function renderRelics() {
   const toolChip = `<button class="relic-chip relic-tool${detectorOff ? ' is-off' : ''}" data-act="detector" style="--rc:#7fd6ff" title="${tr(detectorOff ? 'ui.detector.offline' : 'ui.detector.online')}" aria-label="${tr(detectorOff ? 'ui.detector.aria.off' : 'ui.detector.aria')}">
     ${svg('scan')}</button>`;
   const html = tChip + toolChip + list.map((id) => {
-    const r = G.relicById(id), note = relicNote(S, r);
+    const r = G.relicById(id)!, note = relicNote(S, r);
     return `<button class="relic-chip" data-act="codex" style="--rc:${rarityColor(r)}" aria-label="${tr('ui.relic.chip.aria', { name: G.relicName(r), desc: G.relicDesc(r) })}">
       ${svg(r.icon)}${note ? `<em>${note}</em>` : ''}</button>`;
   }).join('');
@@ -546,8 +580,9 @@ function renderRelics() {
 }
 
 function openRelicDraw() {
-  const cards = S.relicChoices.map((id) => {
-    const r = G.relicById(id), ra = G.RELIC_RARITY[r.rarity];
+  const S = state!;
+  const cards = S.relicChoices!.map((id) => {
+    const r = G.relicById(id)!, ra = G.RELIC_RARITY[r.rarity];
     return `<button class="rcard" data-sheet="relic" data-id="${id}" style="--rc:${ra.color}">
       <span class="rcard-rar">${G.rarityName(r.rarity)}</span>
       <span class="rcard-ic">${svg(r.icon)}</span>
@@ -593,7 +628,7 @@ function openTalentDraw() {
     <div class="rcards${G.TALENTS.length > 3 ? ' rcards-4' : ''}">${cards}</div>`, true);
 }
 
-function talentNote(s) {
+function talentNote(s: GameState) {
   if (s.talent === 'gladiator') {
     const n = G.visibleMobs(s);
     return tr(n === 1 ? 'ui.talent.note.gladiator.on' : 'ui.talent.note.gladiator.off', { n, atk: G.atkOf(s), base: s.player.atk });
@@ -617,7 +652,8 @@ function talentNote(s) {
 
 // 升级三选一：和遗物抽取同一套卡片语言，选项是永久面板加成而不是遗物
 function openLevelDraw() {
-  const cards = S.levelChoices.map((id) => {
+  const S = state!;
+  const cards = S.levelChoices!.map((id) => {
     const st = G.levelStat(G.levelChoiceStat(id)), rar = G.levelChoiceRarity(id);
     const ra = G.RELIC_RARITY[rar];
     return `<button class="rcard" data-sheet="level" data-id="${id}" style="--rc:${ra.color}">
@@ -641,8 +677,9 @@ function openLevelDraw() {
 
 // 当前累计加成：只列已经选过的项，数值都是实打实落在面板/规则上的
 function openBonus() {
+  const S = state;
   if (!S) return;
-  const t = S.talent ? G.talentById(S.talent) : null;
+  const t = S.talent ? G.talentById(S.talent!)! : null;
   const talentRow = t ? `<div class="opt opt-talent" style="--rc:${t.color}">
       <span class="opt-ic">${svg(t.icon)}</span>
       <span class="opt-tx"><b>${G.talentName(t)}（${tr('ui.talent.badge')}）</b>
@@ -664,10 +701,11 @@ function openBonus() {
 
 // 长按已翻开的怪物 / 图腾：把数值和机制摊开讲清楚（尤其是图腾）
 const DETAIL_KINDS = ['totemMagic', 'totemDeath', 'totemSummon'];
-function openDetail(i) {
+function openDetail(i: number) {
+  const S = state!;
   const t = S.tiles[i];
   if (!t || !t.revealed) return;
-  const rows = [];
+  const rows: string[] = [];
   if (t.mob && t.mob.hp > 0) {
     const m = t.mob;
     rows.push(`<div class="statline">${tr('ui.detail.stats', { hp: m.hp, atk: m.atk, def: m.def })}</div>`);
@@ -685,9 +723,9 @@ function openDetail(i) {
     else if (theme === 'totem') rows.push(`<p class="help-p">${tr('ui.detail.theme.totem')}</p>`);
     else if (theme === 'grave') rows.push(`<p class="help-p">${tr('ui.detail.theme.grave')}</p>`);
   } else if (DETAIL_KINDS.includes(t.kind)) {
-    const left = t.totem ? Math.max(0, t.totem.charges) : 0;
-    if (t.kind === 'totemMagic') rows.push(`<p class="help-p">${tr('ui.detail.totem.magic', { tick: G.HAZARD_TICK, dmg: t.totem.dmg, left })}</p>`);
-    else if (t.kind === 'totemDeath') rows.push(`<p class="help-p">${tr('ui.detail.totem.death', { atk: t.totem.atk, def: t.totem.def })}</p>`);
+    const left = t.totem ? Math.max(0, t.totem.charges!) : 0;
+    if (t.kind === 'totemMagic') rows.push(`<p class="help-p">${tr('ui.detail.totem.magic', { tick: G.HAZARD_TICK, dmg: t.totem!.dmg!, left })}</p>`);
+    else if (t.kind === 'totemDeath') rows.push(`<p class="help-p">${tr('ui.detail.totem.death', { atk: t.totem!.atk!, def: t.totem!.def! })}</p>`);
     else rows.push(`<p class="help-p">${tr('ui.detail.totem.summon', { tick: G.HAZARD_TICK, left })}</p>`);
     if (t.used) rows.push(`<p class="help-p">${tr('ui.detail.totem.spent')}</p>`);
   } else {
@@ -702,12 +740,12 @@ function openDetail(i) {
     <div class="sheet-actions"><button class="btn btn-primary btn-lg" data-sheet="close">${tr('ui.btn.close')}</button></div>`);
 }
 
-function openDescendConfirm(i, left) {
+function openDescendConfirm(i: number, left: { items: number; mobs: number; total: number }) {
   closeSheet();
-  const rows = [
+  const rows = ([
     left.items ? [svg('chest'), tr('ui.descend.confirm.items', { n: left.items })] : null,
     left.mobs ? [svg('skull'), tr('ui.descend.confirm.mobs', { n: left.mobs })] : null,
-  ].filter(Boolean).map(([ic, tx]) => `<div class="opt"><span class="opt-ic">${ic}</span>
+  ] as ([string, string] | null)[]).filter((r): r is [string, string] => !!r).map(([ic, tx]) => `<div class="opt"><span class="opt-ic">${ic}</span>
       <span class="opt-tx"><b>${tx}</b></span></div>`).join('');
   openSheet('descend', `
     <div class="sheet-head">
@@ -722,9 +760,10 @@ function openDescendConfirm(i, left) {
 }
 
 function openLog() {
+  const S = state;
   if (!S) return;
   const rows = S.log.slice().reverse().map((e) =>
-    `<div class="log-row lg-${e.tone}"><span class="log-dot"></span><p>${tr(e.k, e.p)}</p></div>`).join('');
+    `<div class="log-row lg-${e.tone}"><span class="log-dot"></span><p>${tr(e.k, e.p ?? undefined)}</p></div>`).join('');
   openSheet('log', `
     <div class="sheet-head">
       <div><h2 class="sheet-title">${tr('ui.log.title')}</h2><p class="sheet-sub">${tr('ui.log.sub', { n: S.log.length })}</p></div>
@@ -735,9 +774,10 @@ function openLog() {
 }
 
 function openCodex() {
+  const S = state;
   const owned = S ? S.relics : [];
   const back = S && S.relicChoices ? 'relicBack' : 'close';
-  const row = (r, has) => {
+  const row = (r: RelicDef, has: boolean) => {
     const ra = G.RELIC_RARITY[r.rarity];
     return `<div class="cx ${has ? 'has' : ''}" style="--rc:${ra.color}">
       <span class="cx-ic">${svg(r.icon)}</span>
@@ -750,7 +790,7 @@ function openCodex() {
   };
   // 本局已收集按获得顺序置顶，翻图鉴先看到自己这局的构筑
   const mine = owned.length
-    ? `<div class="help-sec"><h3 class="help-h">${tr('ui.codex.mine')}<i class="cx-count">${owned.length}</i></h3>${owned.map((id) => row(G.relicById(id), true)).join('')}</div>`
+    ? `<div class="help-sec"><h3 class="help-h">${tr('ui.codex.mine')}<i class="cx-count">${owned.length}</i></h3>${owned.map((id) => row(G.relicById(id)!, true)).join('')}</div>`
     : '';
   const groups = G.RELIC_CATS.map((cat) => {
     const rows = G.RELICS.filter((r) => r.cat === cat).map((r) => row(r, owned.includes(r.id))).join('');
@@ -769,10 +809,10 @@ function openCodex() {
 }
 
 /* ─────────── 事件 → 反馈 ─────────── */
-function tileCenter(i) { return fx.center(tiles[i]); }
+function tileCenter(i: number) { return fx.center(tiles[i]); }
 
 // 拾取物 → 背包落点：图标飞过去，落位时计数弹一下，玩家才看得清东西进了哪一格
-const FLY = {
+const FLY: Record<string, FlyDef> = {
   potion: { icon: 'potion', sel: '.act-consumables', cls: 'heal', color: '#7dff5a' },
   bomb: { icon: 'bomb', sel: '.act-consumables', cls: 'crit', color: '#ffab2e' },
   scroll: { icon: 'scroll', sel: '.act-consumables', cls: 'cyan', color: '#3fe0ff' },
@@ -782,8 +822,8 @@ const FLY = {
   flag: { icon: 'flag', sel: '[data-mode="flag"]', cls: 'crit', color: '#ffab2e' },
 };
 
-function flyToBag(from, f) {
-  const node = document.querySelector(f.sel);
+function flyToBag(from: Point, f: FlyDef) {
+  const node = document.querySelector(f.sel) as HTMLElement | null;
   if (!node) return;
   const to = fx.center(node);
   fx.fly(from, to, f.icon, {
@@ -792,23 +832,26 @@ function flyToBag(from, f) {
   });
 }
 
-function consume(events) {
-  const pops = new Set();
+function consume(events: GameEvent[]) {
+  const S = state!;
+  const pops = new Set<number>();
   let delay = 0;
-  const later = (fn, ms) => setTimeout(fn, ms);
+  const later = (fn: () => void, ms: number) => setTimeout(fn, ms);
   // 识破的格子留给 solveSequence 逐格回放，这里不能抢着弹开或扬尘
-  const solveEv = events.find((e) => e.type === 'solved');
-  const solveSet = new Set(solveEv ? solveEv.tiles : []);
+  const solveEv = events.find((e) => e.type === 'solved') as FxEvent | undefined;
+  const solveSet = new Set<number>(solveEv ? solveEv.tiles : []);
   // item/gold 事件不带格子坐标，紧随其后的 loot 才带；先配对，别把上一层的收获算到这一格
-  const flyFrom = new Map();
-  let bag = [];
-  for (const e of events) {
+  const flyFrom = new Map<FxEvent, FlyDef[]>();
+  let bag: FlyDef[] = [];
+  for (const ev of events) {
+    const e = ev as FxEvent;
     if (e.type === 'item' && FLY[e.item]) bag.push(FLY[e.item]);
     else if (e.type === 'gold') bag.push(FLY.gold);
     else if (e.type === 'loot') { if (bag.length) flyFrom.set(e, bag); bag = []; }
     else bag = [];
   }
-  for (const e of events) {
+  for (const ev of events) {
+    const e = ev as FxEvent;
     switch (e.type) {
       case 'reveal': {
         if (solveSet.has(e.i)) break;
@@ -895,7 +938,7 @@ function consume(events) {
       }
       case 'combat': audio.play('swing'); fx.haptic('light'); break;
       case 'levelup': {
-        const r = document.getElementById('lvBadge').getBoundingClientRect();
+        const r = document.getElementById('lvBadge')!.getBoundingClientRect();
         const x = r.left + r.width / 2, y = r.top + r.height / 2;
         fx.ring(x, y, '#ffd54a', 120); fx.magic(x, y); fx.flash('gold');
         fx.float(x, y - 26, 'LEVEL ' + e.lv, 'crit');
@@ -986,7 +1029,7 @@ function consume(events) {
       case 'relicPickup': audio.play('altar'); break;
       case 'levelOffer': audio.play('ui'); break;
       case 'levelChoose': {
-        const r = document.getElementById('lvBadge').getBoundingClientRect();
+        const r = document.getElementById('lvBadge')!.getBoundingClientRect();
         const x = r.left + r.width / 2, y = r.top + r.height / 2;
         fx.ring(x, y, '#ffd54a', 110); fx.magic(x, y);
         break;
@@ -995,7 +1038,7 @@ function consume(events) {
         const c = fx.center(el.lv);
         fx.ring(c.x, c.y, '#ffd54a', 150); fx.magic(c.x, c.y); fx.flash('gold');
         audio.play('levelup'); fx.haptic('heavy');
-        toast(tr('ui.toast.talent', { name: G.talentName(G.talentById(e.id)) }), 'magic');
+        toast(tr('ui.toast.talent', { name: G.talentName(G.talentById(e.id)!) }), 'magic');
         break;
       }
       case 'brawlerGrow': {
@@ -1032,7 +1075,7 @@ function consume(events) {
       case 'buy': audio.play('coin'); break;
       case 'relicOffer': audio.play('altar'); break;
       case 'relicGain': {
-        const r = G.relicById(e.id);
+        const r = G.relicById(e.id)!;
         const c = fx.center(el.relicBar.hidden ? el.lv : el.relicBar);
         fx.ring(c.x, c.y, rarityColor(r), 130); fx.magic(c.x, c.y); fx.flash('gold');
         audio.play('levelup'); fx.haptic('heavy'); toast(tr('ui.toast.relic', { name: G.relicName(r) }), 'magic');
@@ -1054,7 +1097,7 @@ function consume(events) {
         break;
       }
       case 'mode': audio.play('ui'); break;
-      case 'solved': holdSolve(solveEv); audio.play('levelup'); fx.haptic('heavy'); break;
+      case 'solved': holdSolve(solveEv!); audio.play('levelup'); fx.haptic('heavy'); break;
       case 'descend': fx.haptic('medium'); break;
       case 'death': fx.rumble(420); fx.shake(el.board); fx.flash('hurt'); break;
       case 'win': fx.rumble(260); later(() => fx.rumble(260), 320); break;
@@ -1065,7 +1108,8 @@ function consume(events) {
 }
 
 /* ─────────── 动作 ─────────── */
-function apply(events, opts = {}) {
+function apply(events: GameEvent[], opts: { keepSheet?: boolean } = {}) {
+  const S = state!;
   const pops = consume(events);
   render(pops);
   saveRun();
@@ -1073,10 +1117,10 @@ function apply(events, opts = {}) {
   if (S.status === 'dead') return endSequence(S.ending || 'failure');
   if (S.status === 'won') {
     // 血条排空 + 重震之后再把结算页推上来，让「龙王倒下」这一下站稳
-    if (events.some((e) => e.type === 'kill' && e.mob.boss)) { busy = true; setTimeout(() => endSequence(S.ending || 'perfect'), 820); return; }
+    if (events.some((e) => e.type === 'kill' && (e as FxEvent).mob.boss)) { busy = true; setTimeout(() => endSequence(S.ending || 'perfect'), 820); return; }
     return endSequence(S.ending || 'perfect');
   }
-  const sv = events.find((e) => e.type === 'solved');
+  const sv = events.find((e) => e.type === 'solved') as FxEvent | undefined;
   // 抽屉会盖住棋盘，这时候逐格回放没人看得见，直接落到终态
   if (sv && !S.levelChoices && !S.relicChoices && S.pendingCombat < 0 && S.pendingAltar < 0) return solveSequence(sv);
   if (sv) { clearSolve(); render(); }
@@ -1085,6 +1129,7 @@ function apply(events, opts = {}) {
 }
 
 function openEndingChoice() {
+  const S = state!;
   const f = S.endingFloor;
   if (f !== 30 && f !== 40) return;
   const is30 = f === 30;
@@ -1116,6 +1161,7 @@ function openEndingChoice() {
 
 // 升级奖励优先：它锁住棋盘，选完才轮到战斗/祭坛/遗物
 function openDrawers() {
+  const S = state!;
   // 天赋没选之前整局锁定，优先级高于一切抽屉
   if (S.talentPending) { openTalentDraw(); return true; }
   if (S.levelChoices) { openLevelDraw(); return true; }
@@ -1134,9 +1180,10 @@ function openDrawers() {
   return false;
 }
 
-function guard() { return busy || !S || S.status !== 'playing' || !!S.levelChoices || !!S.talentPending; }
+function guard() { const S = state; return busy || !S || S.status !== 'playing' || !!S.levelChoices || !!S.talentPending; }
 
-function doTap(i) {
+function doTap(i: number) {
+  const S = state!;
   if (guard()) return;
   audio.init();
   // 战斗气泡开着时：点别处就收掉（偷袭战不许跑，只给个震感）
@@ -1154,7 +1201,8 @@ function doTap(i) {
   }
   apply(G.tapTile(S, i));
 }
-function doFlag(i) {
+function doFlag(i: number) {
+  const S = state!;
   if (guard()) return;
   audio.init();
   if (S.tiles[i].revealed) return;
@@ -1163,7 +1211,8 @@ function doFlag(i) {
 }
 
 /* ─────────── 抽屉 ─────────── */
-function openSheet(kind, html, lock = false) {
+function openSheet(kind: string, html: string, lock = false) {
+  const S = state;
   if (el.floorCard) el.floorCard.hidden = true;
   // 强制战期间允许翻日志/菜单，但先把战斗气泡收起来，避免压在抽屉上
   if (S && S.forcedCombat >= 0 && kind !== 'combat') hideCombatPop();
@@ -1177,6 +1226,7 @@ function openSheet(kind, html, lock = false) {
   if (wasHidden) { el.sheet.style.animation = 'none'; void el.sheet.offsetWidth; el.sheet.style.animation = ''; }
 }
 function closeSheet() {
+  const S = state;
   if (sheetLock) return;
   // 关掉阶梯结局面板等于「先看看」，清掉待决状态；真正做选择时先结算再关面板。
   if (sheetKind === 'ending' && S && S.endingFloor > 0) S.endingFloor = 0;
@@ -1207,7 +1257,7 @@ const motionReduced = () => window.matchMedia('(prefers-reduced-motion: reduce)'
 let attackHoldTimer = 0;
 let attackHoldUsed = false;
 
-function sheetHit(node) {
+function sheetHit(node: HTMLElement | null) {
   if (!node || motionReduced()) return;
   node.classList.remove('hit');
   void node.offsetWidth;
@@ -1215,10 +1265,10 @@ function sheetHit(node) {
 }
 
 // 这一击后空出来的格子闪一下；行本身轻震，替代原来的连续条滑动。
-function markLostCells(row, fromHp, toHp) {
+function markLostCells(row: HTMLElement | null, fromHp: number, toHp: number) {
   if (!row) return;
-  const cells = row.querySelectorAll('.cpop-cells > i');
-  const max = +row.dataset.max || cells.length;
+  const cells = row.querySelectorAll<HTMLElement>('.cpop-cells > i');
+  const max = Number(row.dataset.max) || cells.length;
   const seg = max <= 20 ? 1 : Math.ceil(max / 20);
   cells.forEach((c, k) => {
     if ((k + 1) * seg > toHp && k * seg < fromHp) {
@@ -1231,9 +1281,10 @@ function markLostCells(row, fromHp, toHp) {
 }
 
 // b 记录结算前的双方血量；面板已重渲染到新值，这里标记刚空掉的格子。
-function playExchangeFx(f, b) {
+function playExchangeFx(f: ForecastResult, b: ExchangeSnap) {
+  const S = state!;
   if (motionReduced()) return;
-  const q = (s) => el.combatPop.querySelector(s);
+  const q = (s: string) => el.combatPop.querySelector(s) as HTMLElement | null;
   const foeRow = q('.cpop-hprow[data-side="foe"]');
   const youRow = q('.cpop-hprow[data-side="you"]');
   const t = S.tiles[b.i];
@@ -1254,7 +1305,8 @@ function hideCombatPop() {
 }
 
 // 战斗气泡：贴着怪物的格子弹出来，只给这一场要用的东西
-function openCombat(i) {
+function openCombat(i: number) {
+  const S = state!;
   const t = S.tiles[i], m = t && t.mob, p = S.player;
   if (!t || !m || m.hp <= 0) { hideCombatPop(); return; }
   const f = G.forecastOnce(p, m, G.atkOf(S));
@@ -1278,7 +1330,7 @@ function openCombat(i) {
     : '';
   // 格子血条：每格 1 血（上限超过 20 时每格 ceil(max/20) 血）。
   // 「这一击会掉的格子」直接变暗，不用读字就知道要付几格。
-  const cellRow = (hp, maxHp, loss) => {
+  const cellRow = (hp: number, maxHp: number, loss: number) => {
     const seg = maxHp <= 20 ? 1 : Math.ceil(maxHp / 20);
     const count = Math.ceil(maxHp / seg);
     const after = Math.max(0, hp - Math.max(0, loss));
@@ -1299,7 +1351,7 @@ function openCombat(i) {
       : t.kind === 'boss' ? (m.finalBoss ? '' : tr('ui.combat.trait.boss'))
         : t.summoned ? tr('ui.combat.trait.summoned') : '';
   const auraNote = m.aura ? tr('ui.combat.aura', { atk: m.aura.atk, def: m.aura.def }) : '';
-  const statChip = (icon, label, val) => `<span class="cpop-stat">${svg(icon)}<i>${label}</i><b>${val}</b></span>`;
+  const statChip = (icon: string, label: string, val: string | number) => `<span class="cpop-stat">${svg(icon)}<i>${label}</i><b>${val}</b></span>`;
   const saneNow = Number.isFinite(p.sanity) ? p.sanity : G.SANITY_START;
   const saneTag = tr('ui.hud.sanity', { n: saneNow }) + '（' + tr('ui.sanity.stage.' + sanityBand(saneNow) + '.name') + '）';
   const stTags = [saneTag];
@@ -1364,9 +1416,9 @@ function boardShift() {
   return m[1] ? { x: p[12] || 0, y: p[13] || 0 } : { x: p[4] || 0, y: p[5] || 0 };
 }
 
-function placeCombatPop(i) {
+function placeCombatPop(i: number) {
   const node = el.combatPop;
-  const tile = document.querySelectorAll('#board .tile')[i];
+  const tile = document.querySelectorAll('#board .tile')[i] as HTMLElement | undefined;
   if (!node || node.hidden || !tile) return;
   const raw = tile.getBoundingClientRect();
   const sh = boardShift();
@@ -1388,7 +1440,8 @@ function placeCombatPop(i) {
   node.style.setProperty('--arrow-x', `${Math.round(arrowX)}px`);
 }
 
-function openAltar(i) {
+function openAltar(i: number) {
+  const S = state!;
   const p = S.player;
   const opts = G.ALTAR_OPTIONS.map((o) => {
     const dis = (o.id === 'blood' && p.hp <= G.BAL.bloodCost) || (o.id === 'greed' && p.def <= 0)
@@ -1413,7 +1466,8 @@ function openAltar(i) {
 }
 
 // 大地之门：点开先确认。它是整局唯一的回头路，误触的代价太重，不能一点就走。
-function openDoor(i) {
+function openDoor(i: number) {
+  const S = state!;
   const to = G.doorTarget(S);
   openSheet('door', `
     <div class="sheet-head">
@@ -1431,6 +1485,7 @@ function openDoor(i) {
 // 主题二选一：只在击破 10 / 20 层 Boss 后出现。允许先关掉去拾取遗物，
 // 但没选之前楼梯不会放行（game.tryDescend 会再把这张纸推回来）。
 function openTheme() {
+  const S = state!;
   const choices = S.themeChoices || [];
   const cards = choices.map((id) => `
     <button class="opt theme-opt theme-${id}" data-sheet="theme" data-choice="${id}">
@@ -1446,11 +1501,12 @@ function openTheme() {
   audio.play('altar');
 }
 
-function openEvent(i) {
+function openEvent(i: number) {
+  const S = state!;
   const t = S.tiles[i], p = S.player;
   const kind = t.kind;
-  if (G.REMAINS_KINDS.includes(kind)) { openRemains(i); return; }
-  let rows, sub;
+  if ((G.REMAINS_KINDS as string[]).includes(kind)) { openRemains(i); return; }
+  let rows: string, sub: string;
   // 有没有「还能买」的货：买到买不起时要把原因说清楚，否则整页灰色像是商店坏了。
   let anyForSale = false, anyAffordable = false;
   if (kind === 'shopRelic') {
@@ -1462,7 +1518,7 @@ function openEvent(i) {
     });
     rows = offers.length
       ? `<div class="rcards">${offers.map((rid) => {
-          const r = G.relicById(rid);
+          const r = G.relicById(rid)!;
           const price = G.relicPrice(S, r.rarity);
           const owned = G.hasRelic(S, rid);
           const can = !t.robbery && !owned && p.gold >= price;
@@ -1481,8 +1537,8 @@ function openEvent(i) {
         }).join('')}</div>`
       : `<p class="fc-note">${tr('ui.event.relic.empty')}</p>`;
   } else {
-    rows = G.EVENT_ITEMS[kind].map((id) => {
-      const it = G.SHOP.find((x) => x.id === id);
+    rows = G.EVENT_ITEMS[kind as ShopKind].map((id) => {
+      const it = G.SHOP.find((x) => x.id === id)!;
       const price = G.shopPrice(S, id);
       const stock = (t.stock && t.stock[id]) || 0;
       const capped = id === 'pouch' && G.flagBonusLeft(S) <= 0;
@@ -1499,7 +1555,7 @@ function openEvent(i) {
       </button>`;
     }).join('');
     // 单价随深度变化，标题下的说明必须报当前层的真实价格，不能写死
-    sub = tr('ui.event.' + kind + '.sub', { price: G.shopPrice(S, G.EVENT_ITEMS[kind][0]) });
+    sub = tr('ui.event.' + kind + '.sub', { price: G.shopPrice(S, G.EVENT_ITEMS[kind as ShopKind][0]) });
   }
   const statline = kind === 'shrine'
     // 旗数上限的加成记在局（S.flagBonus）上，不在 S.player 上——这里取错对象就会显示 undefined
@@ -1525,7 +1581,7 @@ function openEvent(i) {
 }
 
 
-function remainsLootView(loot) {
+function remainsLootView(loot: RemainsLootView | null | undefined) {
   if (!loot) return `<p class="help-p">${tr('ui.remains.empty')}</p>`;
   let icon = 'relic';
   let text = '';
@@ -1540,7 +1596,7 @@ function remainsLootView(loot) {
     icon = it ? it.icon : 'potion';
     text = tr('ui.remains.loot.item', { name: it ? G.shopName(it) : loot.id, n: loot.n });
   } else {
-    const r = G.relicById(loot.relic);
+    const r = G.relicById(loot.relic!);
     icon = r ? r.icon : 'relic';
     text = tr('ui.remains.loot.relic', { name: r ? G.relicName(r) : loot.relic });
   }
@@ -1550,14 +1606,15 @@ function remainsLootView(loot) {
   </div></div>`;
 }
 
-function openRemains(i) {
+function openRemains(i: number) {
+  const S = state!;
   const t = S.tiles[i];
   if (!t) return;
   const kind = t.kind;
   const used = t.used;
   const body = used
     ? `${t.remainsLoot ? `<p class="help-p">${tr('ui.remains.result')}</p>` : ''}
-       ${remainsLootView(t.remainsLoot)}
+       ${remainsLootView(t.remainsLoot as RemainsLootView | null | undefined)}
        <div class="sheet-actions"><button class="btn btn-primary btn-lg" data-sheet="close">${tr('ui.remains.close')}</button></div>`
     : `<p class="help-p">${tr('ui.event.' + kind + '.desc')}</p>
        <p class="shop-hint">${tr('ui.remains.hint')}</p>
@@ -1577,10 +1634,10 @@ function openRemains(i) {
 /* ─────────── 隐藏事件：命运转盘 / 流血的匣子 ─────────── */
 const WHEEL_COLORS = ['#ffab2e', '#7dff5a', '#3fe0ff', '#ff4fd8', '#ffd54a', '#c9a3ff', '#ff3b5c', '#8fd8ff', '#8d7ba3'];
 
-function openWheel(i) {
+function openWheel(i: number) {
   const outs = G.WHEEL_OUTCOMES;
   const seg = 360 / outs.length;
-  const grad = outs.map((o, k) => `${WHEEL_COLORS[k % WHEEL_COLORS.length]} ${k * seg}deg ${(k + 1) * seg}deg`).join(',');
+  const grad = outs.map((_, k) => `${WHEEL_COLORS[k % WHEEL_COLORS.length]} ${k * seg}deg ${(k + 1) * seg}deg`).join(',');
   const legend = outs.map((o, k) => `<span><i class="wheel-dot" style="background:${WHEEL_COLORS[k % WHEEL_COLORS.length]}"></i>${tr('ui.wheel.seg.' + o.id)}</span>`).join('');
   openSheet('wheel', `
     <div class="sheet-head">
@@ -1596,23 +1653,25 @@ function openWheel(i) {
   audio.play('altar');
 }
 
-function showWheelResult(i) {
+function showWheelResult(i: number) {
+  const S = state!;
   const t = S.tiles[i];
   if (!t || !t.wheelOutcome) return;
-  const o = G.WHEEL_OUTCOMES[t.wheelIndex] || {};
+  const o = G.WHEEL_OUTCOMES[t.wheelIndex ?? 0] || {};
   const relics = (t.wheelRelics || []).map((id) => { const r = G.relicById(id); return r ? G.relicName(r) : null; }).filter(Boolean);
-  let line = tr('ui.wheel.result.' + t.wheelOutcome, o);
+  let line = tr('ui.wheel.result.' + t.wheelOutcome!, { ...o });
   if (relics.length) line += '：' + relics.join('、');
   openSheet('wheel', `
     <div class="sheet-head">
-      <div><h2 class="sheet-title">${tr('ui.wheel.title')}</h2><p class="sheet-sub">${tr('ui.wheel.seg.' + t.wheelOutcome)}</p></div>
+      <div><h2 class="sheet-title">${tr('ui.wheel.title')}</h2><p class="sheet-sub">${tr('ui.wheel.seg.' + t.wheelOutcome!)}</p></div>
     </div>
     <p class="wheel-result">${line}</p>
     <div class="sheet-actions"><button class="btn btn-primary" data-sheet="skip">${tr('ui.wheel.done')}</button></div>`);
   audio.play(t.wheelOutcome === 'doll' ? 'hit' : 'altar');
 }
 
-function openBox(i) {
+function openBox(i: number) {
+  const S = state!;
   const t = S.tiles[i], p = S.player;
   const stages = G.BOX_STAGES;
   const stage = S.box ? S.box.stage : 0;
@@ -1659,6 +1718,7 @@ function openBox(i) {
 
 /* ─────────── 理智与状态详情 ─────────── */
 function openSanityInfo() {
+  const S = state!;
   const p = S.player;
   const sane = Number.isFinite(p.sanity) ? p.sanity : G.SANITY_START;
   const band = sanityBand(sane);
@@ -1676,15 +1736,16 @@ function openSanityInfo() {
     <div class="sheet-actions"><button class="btn btn-ghost" data-sheet="close">${tr('ui.btn.close')}</button></div>`);
 }
 
-function openStatusInfo(id) {
+function openStatusInfo(id: string) {
+  const S = state!;
   const p = S.player;
-  const meta = {
+  const meta = ({
     burn: { name: 'ui.status.burn.name', desc: 'ui.status.burn.desc', now: p.burn && tr('ui.status.burn.now', { dmg: p.burn.dmg, turns: p.burn.turns }) },
     poison: { name: 'ui.status.poison.name', desc: 'ui.status.poison.desc', now: p.poison && tr('ui.status.poison.now', { dmg: p.poison.dmg, turns: p.poison.turns }) },
     defBreak: { name: 'ui.status.defBreak.name', desc: 'ui.status.defBreak.desc', now: p.defBreak && tr('ui.status.defBreak.now', { n: p.defBreak.amount, turns: p.defBreak.turns }) },
     focus: { name: 'ui.status.focus.name', desc: 'ui.status.focus.desc', now: p.focus > 0 && tr('ui.status.focus.now', { turns: p.focus }) },
     antidote: { name: 'ui.status.antidote.name', desc: 'ui.status.antidote.desc', now: p.antidotes > 0 && tr('ui.status.antidote.now', { n: p.antidotes }) },
-  }[id];
+  } as Record<string, StatusInfo>)[id];
   if (!meta) return;
   openSheet('info', `
     <div class="sheet-head">
@@ -1696,6 +1757,7 @@ function openStatusInfo(id) {
 }
 
 function openDetectorInfo() {
+  const S = state!;
   const p = S.player;
   const off = (Number.isFinite(p.sanity) ? p.sanity : G.SANITY_START) < G.SANITY_DESPAIR;
   openSheet('info', `
@@ -1707,10 +1769,11 @@ function openDetectorInfo() {
     <div class="sheet-actions"><button class="btn btn-ghost" data-sheet="close">${tr('ui.btn.close')}</button></div>`);
 }
 
-function openHut(i, result) {
+function openHut(i: number, result?: HutResult) {
+  const S = state!;
   const t = S.tiles[i];
   if (!t) return;
-  const head = (title, sub) => `
+  const head = (title: string, sub: string) => `
     <div class="sheet-head">
       <div><h2 class="sheet-title">${title}</h2><p class="sheet-sub">${sub}</p></div>
       <button class="icon-btn sheet-close" data-sheet="close" aria-label="${tr('ui.btn.close')}">${svg('close')}</button>
@@ -1719,7 +1782,7 @@ function openHut(i, result) {
     const page = result.page
       ? tr('ui.hut.reward.page', { title: tr('log.' + result.page + '.title') })
       : tr('ui.hut.reward.nopage');
-    const picked = [];
+    const picked: [string, string][] = [];
     if ((result.picks || []).includes('heal')) picked.push(['heart', tr('ui.hut.picked.hp', { n: result.hp })]);
     if ((result.picks || []).includes('sanity')) picked.push(['eye', tr('ui.hut.picked.sanity', { n: result.sane })]);
     if ((result.picks || []).includes('potion')) picked.push(['potion', tr('ui.hut.reward.potion')]);
@@ -1738,7 +1801,7 @@ function openHut(i, result) {
       <div class="sheet-actions"><button class="btn btn-ghost" data-sheet="close">${tr('ui.btn.close')}</button></div>`);
     return;
   }
-  const rewards = [
+  const rewards: [string, string][] = [
     ['eye', 'ui.hut.reward.sanity'],
     ['heart', 'ui.hut.reward.hp'],
     ['potion', 'ui.hut.reward.potion'],
@@ -1758,7 +1821,8 @@ function openHut(i, result) {
   audio.play('altar');
 }
 
-function openLibrary(i) {
+function openLibrary(i: number) {
+  const S = state!;
   const t = S.tiles[i];
   if (!t) return;
   if (t.used) {
@@ -1784,7 +1848,8 @@ function openLibrary(i) {
   audio.play('altar');
 }
 
-function openCrack(i) {
+function openCrack(i: number) {
+  const S = state!;
   const t = S.tiles[i];
   if (!t) return;
   if (t.used) {
@@ -1811,6 +1876,7 @@ function openCrack(i) {
 }
 
 function openConsumables(keep = false) {
+  const S = state;
   if (!S) return;
   if (!keep) consSel = null;
   const p = S.player;
@@ -1818,7 +1884,7 @@ function openConsumables(keep = false) {
   const total = p.potions + p.bombs + p.scrolls + (p.antidotes || 0) + magic;
   const defs = [
     { id: 'potion', icon: 'potion', n: p.potions, name: tr('shop.potion.name'), desc: tr('shop.potion.desc') },
-    { id: 'bomb', icon: 'bomb', n: p.bombs, name: tr('shop.bomb.name'), desc: G.shopDesc({ id: 'bomb' }, S) },
+    { id: 'bomb', icon: 'bomb', n: p.bombs, name: tr('shop.bomb.name'), desc: G.shopDesc(G.SHOP.find((x) => x.id === 'bomb')!, S) },
     { id: 'scroll', icon: 'scroll', n: p.scrolls, name: tr('shop.scroll.name'), desc: tr('shop.scroll.desc') },
     ...(p.antidotes > 0 ? [{ id: 'antidote', icon: 'flask', n: p.antidotes, name: tr('shop.antidote.name'), desc: tr('shop.antidote.desc') }] : []),
     ...(magic > 0 ? [{ id: 'magic', icon: 'flask', n: magic, name: tr('ui.cons.magic.name'), desc: tr('ui.cons.magic.desc') }] : []),
@@ -1846,7 +1912,8 @@ function openConsumables(keep = false) {
     <div class="sheet-actions"><button class="btn btn-ghost" data-sheet="close">${tr('ui.cons.close')}</button></div>`);
 }
 
-function useConsumable(id) {
+function useConsumable(id: string) {
+  const S = state;
   if (!S) return;
   const p = S.player;
   if (id === 'potion') {
@@ -1871,14 +1938,14 @@ function useConsumable(id) {
   if (id === 'bomb' || id === 'scroll') {
     if ((id === 'bomb' ? p.bombs : p.scrolls) <= 0) { audio.play('deny'); toast(tr(id === 'bomb' ? 'log.no.bomb' : 'log.no.scroll'), 'bad'); return; }
     closeSheet();
-    if (S.mode !== id) apply(G.setMode(S, id));
+    if (S.mode !== id) apply(G.setMode(S, id as Mode));
     toast(tr(id === 'bomb' ? 'log.cons.bomb.ready' : 'log.cons.scroll.ready'), 'good');
   }
 }
 
 function openLore() {
   const total = G.LOG_PAGES.length;
-  const owned = (id) => !!(meta.logs && meta.logs[id]);
+  const owned = (id: string) => !!(meta.logs && meta.logs[id]);
   const have = G.LOG_PAGES.filter((p) => owned(p.id)).length;
   const zones = G.LOG_ZONES.map((z) => {
     const pages = G.logPagesOf(z.id);
@@ -1905,7 +1972,7 @@ function openLore() {
     <div class="lore-list">${zones}</div>`);
 }
 
-function openLogPage(id) {
+function openLogPage(id: string) {
   const p = G.LOG_PAGES.find((x) => x.id === id);
   if (!p) return;
   openSheet('logpage', `
@@ -1919,7 +1986,7 @@ function openLogPage(id) {
 }
 
 function openHelp() {
-  const legend = [
+  const legend: [string, string, string][] = [
     ['hand', 'ui.help.lg.hand', '#c9a3ff'],
     ['flag', 'ui.help.lg.flag', '#ffd27a'],
     ['bat', 'ui.help.lg.bat', '#ff8098'],
@@ -2064,6 +2131,7 @@ function openHelp() {
 }
 
 function openMenu() {
+  const S = state!;
   openSheet('menu', `
     <div class="sheet-head">
       <div><h2 class="sheet-title">${tr('ui.menu.title')}</h2><p class="sheet-sub">${tr('ui.menu.sub', { floor: S.floor, name: G.floorName(S.floor), lv: S.player.lv })}</p></div>
@@ -2077,7 +2145,8 @@ function openMenu() {
     <div class="sheet-actions"><button class="btn btn-primary btn-lg" data-sheet="close">${tr('ui.menu.resume')}</button></div>`);
 }
 
-function endSequence(ending = 'failure') {
+function endSequence(ending: EndingId = 'failure') {
+  const S = state!;
   const win = ending !== 'failure';
   clearSolve();
   busy = true;
@@ -2085,7 +2154,7 @@ function endSequence(ending = 'failure') {
   meta.endings[ending] = true;
   meta.runs++;
   if (win) meta.wins++;
-  const newMedal = win && G.awardTalentMedal(meta, S.talent);
+  const newMedal = win && G.awardTalentMedal(meta, S.talent!);
   saveMeta(); saveRun();
   audio.play(win ? 'win' : 'death');
   fx.flash(win ? 'gold' : 'hurt');
@@ -2102,14 +2171,14 @@ function endSequence(ending = 'failure') {
     const st = S.stats;
     openSheet(win ? 'win' : 'death', `
       <div class="result ${win ? 'win' : ''} ending-${ending}">
-        <div class="result-ic">${svg({ failure: 'skull', normal: 'gate', deep: 'stairs', perfect: 'heart' }[ending] || 'skull')}</div>
+        <div class="result-ic">${svg(END_ICON[ending] || 'skull')}</div>
         <h2 class="result-title">${tr('ending.' + ending + '.name')}</h2>
         <p class="result-sub">${tr('ending.' + ending + '.sub', { floor: S.floor, name: G.floorName(S.floor) })}</p>
       </div>
       ${isNewEnding ? `<div class="ending-new">${tr('ui.ending.new')}</div>` : ''}
-      ${newMedal ? `<div class="medal-new" style="--mc:${G.talentById(S.talent).color}">
-        <span class="medal-new-ic">${svg(G.talentById(S.talent).icon)}</span>
-        <span><b>${tr('ui.result.medal', { name: G.talentName(G.talentById(S.talent)) })}</b></span>
+      ${newMedal ? `<div class="medal-new" style="--mc:${G.talentById(S.talent!)!.color}">
+        <span class="medal-new-ic">${svg(G.talentById(S.talent!)!.icon)}</span>
+        <span><b>${tr('ui.result.medal', { name: G.talentName(G.talentById(S.talent!)!) })}</b></span>
       </div>` : ''}
       <div class="res-grid">
         <div class="stat"><i>${tr('ui.result.depth')}</i><b>${S.floor}</b></div>
@@ -2127,6 +2196,7 @@ function endSequence(ending = 'failure') {
 }
 
 function showFloorCard() {
+  const S = state!;
   el.fcDepth.textContent = tr('ui.hud.depth.short', { n: S.floor });
   el.fcName.textContent = G.floorName(S.floor);
   // 幕首（1/11/21）与终层（30）各给一句旁白，其余楼层不加噪
@@ -2159,9 +2229,9 @@ function descendSequence() {
 // 状态在 revealSolved 里一次翻完，DOM 却要按节奏回放：先把翻完前的砖面扣下来，
 // 再一面一面收旗、一格一格掀砖。玩家看见的是「我插的旗确实对了，剩下的暗格也确实是雷」，
 // 而不是一块盖住棋盘的横幅。
-function holdSolve(e) {
+function holdSolve(e: FxEvent) {
   clearSolve();
-  solveHold = new Map();
+  solveHold = new Map<number, HeldTile>();
   for (const i of e.tiles) {
     const b = tiles[i];
     solveHold.set(i, {
@@ -2174,7 +2244,7 @@ function holdSolve(e) {
   }
 }
 
-function solveLater(fn, ms) { solveTimers.push(setTimeout(fn, ms)); }
+function solveLater(fn: () => void, ms: number) { solveTimers.push(setTimeout(fn, ms)); }
 
 function clearSolve() {
   for (const id of solveTimers) clearTimeout(id);
@@ -2184,12 +2254,13 @@ function clearSolve() {
   for (const b of tiles) b.classList.remove('solve-out', 'was-flag', 'flag-retract');
 }
 
-function solveSequence(e) {
+function solveSequence(e: FxEvent) {
+  const S = state!;
   const bricks = e.tiles, flags = e.flagged;
   if (!bricks.length || matchMedia('(prefers-reduced-motion: reduce)').matches) { clearSolve(); render(); openDrawers(); return; }
   busy = true;
   const cap = G.flagCap(S);
-  const setFlagLeft = (left) => { el.flag.textContent = String(cap - left); };
+  const setFlagLeft = (left: number) => { el.flag.textContent = String(cap - left); };
   toast(tr(e.perfect ? 'ui.toast.solve.perfect' : 'ui.toast.solve', { n: e.count }), 'magic');
   setFlagLeft(flags.length);
   const fStep = flags.length ? Math.max(70, Math.min(160, Math.round(560 / flags.length))) : 0;
@@ -2202,8 +2273,8 @@ function solveSequence(e) {
   const start = flags.length * fStep + 260;
   const step = Math.max(45, Math.min(110, Math.round(1000 / bricks.length)));
   bricks.forEach((i, k) => solveLater(() => {
-    const wasFlag = solveHold.get(i).flag;
-    solveHold.delete(i);
+    const wasFlag = solveHold!.get(i)!.flag;
+    solveHold!.delete(i);
     solveAnim.set(i, wasFlag);
     renderBoard();
     const c = tileCenter(i);
@@ -2223,7 +2294,7 @@ function solveSequence(e) {
 }
 
 /* ─────────── 提示 ─────────── */
-function toast(text, tone = '') {
+function toast(text: string, tone = '') {
   clearTimeout(toastTimer);
   el.toast.className = 'toast ' + tone;
   el.toast.textContent = text;
@@ -2236,11 +2307,11 @@ function toast(text, tone = '') {
 }
 
 /* ─────────── 流程 ─────────── */
-function startRun(diff, seed) {
+function startRun(diff: string, seed?: number) {
   resetSanityFx();
   difficulty = diff;
   localStorage.setItem('bbr.diff', diff);
-  S = G.createRun(diff, seed ?? ((Date.now() ^ (Math.random() * 0xffffff)) | 0));
+  state = G.createRun(diff, seed ?? ((Date.now() ^ (Math.random() * 0xffffff)) | 0));
   prev = {};
   busy = false;
   resetBossUi();
@@ -2254,14 +2325,14 @@ function startRun(diff, seed) {
   audio.init();
   firstRunHelp = !localStorage.getItem(SEEN_KEY);
   if (firstRunHelp) localStorage.setItem(SEEN_KEY, '1');
-  if (S.talentPending) openTalentDraw();
+  if (state.talentPending) openTalentDraw();
   else if (firstRunHelp) setTimeout(openHelp, 420);
 }
 
 function resumeRun() {
   const s = G.deserialize(localStorage.getItem(RUN_KEY) || '');
   if (!s) return false;
-  S = s; difficulty = s.difficulty; prev = {};
+  state = s; difficulty = s.difficulty; prev = {};
   busy = false;
   resetBossUi();
   forceClose();
@@ -2279,7 +2350,7 @@ function toTitle() {
   resetBossUi();
   forceClose();
   saveRun();
-  S = null;
+  state = null;
   el.game.hidden = true;
   el.title.hidden = false;
   renderTitle();
@@ -2296,8 +2367,8 @@ function renderTitle() {
   // 有存档：中央主按钮是「继续探索」，「开始探索」退到次级；无存档：主按钮即「开始探索」
   const p = el.btnPrimary;
   p.dataset.act = has ? 'continue' : 'start';
-  p.querySelector('use').setAttribute('href', has ? '#i-sparkle' : '#i-down');
-  const ps = p.querySelector('span');
+  p.querySelector('use')!.setAttribute('href', has ? '#i-sparkle' : '#i-down');
+  const ps = p.querySelector('span') as HTMLElement;
   ps.dataset.i18n = has ? 'ui.btn.continue' : 'ui.btn.start';
   ps.textContent = tr(has ? 'ui.btn.continue' : 'ui.btn.start');
   el.btnNewRun.hidden = !has;
@@ -2313,20 +2384,19 @@ function renderTitle() {
       </span>`;
     }).join('')}</div>`;
   const endingGot = G.ENDING_IDS.filter((id) => meta.endings[id]).length;
-  const endIcon = { failure: 'skull', normal: 'gate', deep: 'stairs', perfect: 'heart' };
   el.medals.innerHTML += `<p class="medal-head">${tr('ui.title.endings', { got: endingGot, total: G.ENDING_IDS.length })}</p>
     <div class="ending-row">${G.ENDING_IDS.map((id) => {
       const has = !!meta.endings[id];
       return `<span class="ending-chip${has ? ' has' : ''}" aria-label="${tr(has ? 'ui.title.ending.earned' : 'ui.title.ending.locked', { name: tr('ending.' + id + '.name') })}">
-        <span class="medal-ic">${svg(has ? endIcon[id] : 'lock')}</span><b>${has ? tr('ending.' + id + '.name') : tr('ui.ending.locked')}</b>
+        <span class="medal-ic">${svg(has ? END_ICON[id as EndingId] : 'lock')}</span><b>${has ? tr('ending.' + id + '.name') : tr('ui.ending.locked')}</b>
       </span>`;
     }).join('')}</div>`;
   syncSound();
 }
 
 function syncSound() {
-  for (const b of document.querySelectorAll('[data-act="sound"]')) {
-    b.querySelector('use').setAttribute('href', audio.enabled ? '#i-sound-on' : '#i-sound-off');
+  for (const b of document.querySelectorAll<HTMLElement>('[data-act="sound"]')) {
+    b.querySelector('use')!.setAttribute('href', audio.enabled ? '#i-sound-on' : '#i-sound-off');
     b.classList.toggle('is-off', !audio.enabled);
     b.setAttribute('aria-pressed', String(audio.enabled));
   }
@@ -2334,14 +2404,16 @@ function syncSound() {
 
 /* ─────────── 输入绑定 ─────────── */
 document.addEventListener('click', (e) => {
-  const diff = e.target.closest('[data-diff]');
-  if (diff) { difficulty = diff.dataset.diff; localStorage.setItem('bbr.diff', difficulty); audio.play('ui'); renderTitle(); return; }
-  const statusBtn = e.target.closest('[data-status]');
-  if (statusBtn && S) { audio.init(); openStatusInfo(statusBtn.dataset.status); return; }
-  if (e.target.closest('#sanityBtn') && S) { audio.init(); openSanityInfo(); return; }
-  const mode = e.target.closest('[data-mode]');
-  if (mode && S) { audio.init(); apply(G.setMode(S, mode.dataset.mode)); return; }
-  const act = e.target.closest('[data-act]');
+  const S = state;
+  const target = e.target as HTMLElement;
+  const diff = target.closest('[data-diff]') as HTMLElement | null;
+  if (diff) { difficulty = diff.dataset.diff!; localStorage.setItem('bbr.diff', difficulty); audio.play('ui'); renderTitle(); return; }
+  const statusBtn = target.closest('[data-status]') as HTMLElement | null;
+  if (statusBtn && S) { audio.init(); openStatusInfo(statusBtn.dataset.status!); return; }
+  if (target.closest('#sanityBtn') && S) { audio.init(); openSanityInfo(); return; }
+  const mode = target.closest('[data-mode]') as HTMLElement | null;
+  if (mode && S) { audio.init(); apply(G.setMode(S, mode.dataset.mode as Mode)); return; }
+  const act = target.closest('[data-act]') as HTMLElement | null;
   if (!act) return;
   const a = act.dataset.act;
   audio.init();
@@ -2353,10 +2425,10 @@ document.addEventListener('click', (e) => {
     case 'help': openHelp(); break;
     case 'codex': openCodex(); break;
     case 'lore': openLore(); break;
-    case 'bonus': if (S && !S.levelChoices && !S.talentPending) openBonus(); break;
-    case 'detector': if (S) openDetectorInfo(); break;
-    case 'menu': if (S && !S.talentPending) openMenu(); break;
-    case 'consumables': if (S && !guard()) openConsumables(); break;
+    case 'bonus': if (state && !state.levelChoices && !state.talentPending) openBonus(); break;
+    case 'detector': if (state) openDetectorInfo(); break;
+    case 'menu': if (state && !state.talentPending) openMenu(); break;
+    case 'consumables': if (state && !guard()) openConsumables(); break;
   }
 });
 
@@ -2371,12 +2443,13 @@ el.scrim.addEventListener('click', () => { if (!sheetLock) { audio.play('ui'); c
 
 // 长按攻击只亮出这一击的预演，不落子；松手后的那次 click 被吞掉，要点第二下才真的挥剑。
 el.sheetBody.addEventListener('pointerdown', (e) => {
-  const b = e.target.closest && e.target.closest('[data-sheet="attack"]');
+  const target = e.target as HTMLElement;
+  const b = target.closest && target.closest('[data-sheet="attack"]');
   if (!b || busy) return;
   clearTimeout(attackHoldTimer);
   attackHoldUsed = false;
   attackHoldTimer = setTimeout(() => {
-    const pv = el.sheetBody.querySelector('.fc-preview');
+    const pv = el.sheetBody.querySelector<HTMLElement>('.fc-preview');
     if (!pv) return;
     attackHoldUsed = true;
     pv.hidden = false;
@@ -2389,8 +2462,9 @@ for (const evt of ['pointerup', 'pointercancel', 'pointerleave']) {
   el.sheetBody.addEventListener(evt, () => clearTimeout(attackHoldTimer));
 }
 
-function onActionClick(e) {
-  const b = e.target.closest('[data-sheet]');
+function onActionClick(e: MouseEvent) {
+  const S = state!;
+  const b = (e.target as HTMLElement).closest('[data-sheet]') as HTMLElement | null;
   if (!b) return;
   const k = b.dataset.sheet;
   audio.init();
@@ -2399,16 +2473,16 @@ function onActionClick(e) {
     case 'close': closeSheet(); break;
     case 'skip': G.closePending(S); saveRun(); closeSheet(); break;
     case 'hutEnter': {
-      const i = +b.dataset.i;
+      const i = +b.dataset.i!;
       const evs = G.hutEnter(S, i);
       consume(evs); render(); saveRun();
-      openHut(i, evs.find((e) => e.type === 'hut'));
+      openHut(i, evs.find((e) => e.type === 'hut') as HutResult | undefined);
       break;
     }
-    case 'consSelect': { consSel = b.dataset.id; openConsumables(true); break; }
-    case 'consUse': { useConsumable(b.dataset.id); break; }
+    case 'consSelect': { consSel = b.dataset.id ?? null; openConsumables(true); break; }
+    case 'consUse': { useConsumable(b.dataset.id!); break; }
     case 'remainsSearch': {
-      const i = +b.dataset.i;
+      const i = +b.dataset.i!;
       const evs = G.remainsSearch(S, i);
       consume(evs); render(); saveRun();
       openRemains(i);
@@ -2416,7 +2490,7 @@ function onActionClick(e) {
     }
     case 'attack': {
       if (attackHoldUsed) { attackHoldUsed = false; break; }
-      const i = +b.dataset.i;
+      const i = +b.dataset.i!;
       const t = S.tiles[i];
       if (!t || !t.mob || t.mob.hp <= 0) break;
       const forced = S.forcedCombat === i;
@@ -2431,12 +2505,12 @@ function onActionClick(e) {
       if (!dead && S.status === 'playing' && sheetKind === 'combat') playExchangeFx(f, snap);
       break;
     }
-    case 'bomb': { const i = +b.dataset.i; forceClose(); hideCombatPop(); G.setMode(S, 'bomb'); apply(G.tapTile(S, i)); break; }
-    case 'potion': { const i = +b.dataset.i; consume(G.usePotion(S)); render(); saveRun(); openCombat(i); break; }
-    case 'altar': { const i = +b.dataset.i; closeSheet(); apply(G.altarChoose(S, i, b.dataset.choice)); break; }
+    case 'bomb': { const i = +b.dataset.i!; forceClose(); hideCombatPop(); G.setMode(S, 'bomb'); apply(G.tapTile(S, i)); break; }
+    case 'potion': { const i = +b.dataset.i!; consume(G.usePotion(S)); render(); saveRun(); openCombat(i); break; }
+    case 'altar': { const i = +b.dataset.i!; closeSheet(); apply(G.altarChoose(S, i, b.dataset.choice!)); break; }
     case 'box': {
-      const i = +b.dataset.i;
-      const action = b.dataset.action;
+      const i = +b.dataset.i!;
+      const action = b.dataset.action!;
       const evs = G.boxChoose(S, i, action);
       consume(evs); render(); saveRun();
       if (S.pendingCombat === i) { closeSheet(); openCombat(i); break; }
@@ -2445,51 +2519,51 @@ function onActionClick(e) {
       break;
     }
     case 'robShop': {
-      const i = +b.dataset.i;
+      const i = +b.dataset.i!;
       closeSheet();
       apply(G.robShop(S, i));
       break;
     }
     case 'wheelSpin': {
-      const i = +b.dataset.i;
+      const i = +b.dataset.i!;
       const evs = G.spinWheel(S, i);
       consume(evs); render(); saveRun();
       const t = S.tiles[i];
       const seg = 360 / G.WHEEL_OUTCOMES.length;
       const rotor = document.getElementById('wheelRotor');
-      if (rotor && t) rotor.style.transform = `rotate(${360 * 5 - (t.wheelIndex * seg + seg / 2)}deg)`;
-      b.disabled = true;
+      if (rotor && t) rotor.style.transform = `rotate(${360 * 5 - (t.wheelIndex! * seg + seg / 2)}deg)`;
+      (b as HTMLButtonElement).disabled = true;
       const lab = b.querySelector('span'); if (lab) lab.textContent = tr('ui.wheel.spinning');
       audio.play('altar');
       setTimeout(() => { if (sheetKind === 'wheel') showWheelResult(i); }, 3200);
       break;
     }
     case 'descendGo': {
-      const i = +b.dataset.i;
+      const i = +b.dataset.i!;
       descendAck = true;
       closeSheet();
       apply(G.tapTile(S, i));
       descendAck = false;
       break;
     }
-    case 'doorGo': { const i = +b.dataset.i; closeSheet(); apply(G.useDoor(S, i)); break; }
-    case 'libraryChoice': { const i = +b.dataset.i; const action = b.dataset.action; const evs = G.libraryChoose(S, i, action); consume(evs); render(); saveRun(); closeSheet(); break; }
-    case 'crackChoice': { const i = +b.dataset.i; const action = b.dataset.action; const evs = G.crackChoose(S, i, action); consume(evs); render(); saveRun(); closeSheet(); break; }
-    case 'endingChoice': { const choice = b.dataset.choice; const evs = G.chooseEnding(S, choice); closeSheet(); apply(evs); break; }
+    case 'doorGo': { const i = +b.dataset.i!; closeSheet(); apply(G.useDoor(S, i)); break; }
+    case 'libraryChoice': { const i = +b.dataset.i!; const action = b.dataset.action!; const evs = G.libraryChoose(S, i, action); consume(evs); render(); saveRun(); closeSheet(); break; }
+    case 'crackChoice': { const i = +b.dataset.i!; const action = b.dataset.action!; const evs = G.crackChoose(S, i, action); consume(evs); render(); saveRun(); closeSheet(); break; }
+    case 'endingChoice': { const choice = b.dataset.choice; const evs = G.chooseEnding(S, choice!); closeSheet(); apply(evs); break; }
     case 'endingClose': { if (S) S.endingFloor = 0; saveRun(); closeSheet(); break; }
-    case 'theme': { const id = b.dataset.choice; closeSheet(); apply(G.chooseTheme(S, id)); break; }
+    case 'theme': { const id = b.dataset.choice; closeSheet(); apply(G.chooseTheme(S, id!)); break; }
     case 'eventBuy': {
-      const i = +b.dataset.i;
-      const evs = G.eventBuy(S, i, b.dataset.id, b.dataset.relic);
+      const i = +b.dataset.i!;
+      const evs = G.eventBuy(S, i, b.dataset.id!, b.dataset.relic!);
       consume(evs); render(); saveRun();
-      if (S.tiles[i] && !S.tiles[i].used && G.EVENT_KINDS.includes(S.tiles[i].kind)) openEvent(i);
+      if (S.tiles[i] && !S.tiles[i].used && (G.EVENT_KINDS as string[]).includes(S.tiles[i].kind)) openEvent(i);
       else closeSheet();
       break;
     }
     case 'talent': {
       const id = b.dataset.id;
       forceClose();
-      apply(G.chooseTalent(S, id));
+      apply(G.chooseTalent(S, id!));
       // 天赋定下来、正式开局：亮一次第一幕卡片（首次开局先看玩法说明）
       if (!firstRunHelp && S && S.status === 'playing') {
         showFloorCard();
@@ -2498,13 +2572,13 @@ function onActionClick(e) {
       if (firstRunHelp) { firstRunHelp = false; setTimeout(openHelp, 260); }
       break;
     }
-    case 'relic': { const id = b.dataset.id; forceClose(); apply(G.chooseRelic(S, id)); break; }
+    case 'relic': { const id = b.dataset.id; forceClose(); apply(G.chooseRelic(S, id!)); break; }
     case 'reroll': apply(G.rerollRelics(S)); break;
-    case 'level': { const id = b.dataset.id; forceClose(); apply(G.chooseLevel(S, id)); break; }
+    case 'level': { const id = b.dataset.id; forceClose(); apply(G.chooseLevel(S, id!)); break; }
     case 'levelReroll': apply(G.rerollLevel(S)); break;
     case 'codex': openCodex(); break;
     case 'lore': openLore(); break;
-    case 'logpage': openLogPage(b.dataset.id); break;
+    case 'logpage': openLogPage(b.dataset.id!); break;
     case 'relicBack': if (S && S.relicChoices) openRelicDraw(); else forceClose(); break;
     case 'sound': audio.toggle(); syncSound(); openMenu(); break;
     case 'help': openHelp(); break;
@@ -2518,14 +2592,15 @@ el.sheetBody.addEventListener('click', onActionClick);
 el.combatPop.addEventListener('click', onActionClick);
 
 document.addEventListener('keydown', (e) => {
+  const S = state;
   if (e.key === 'Escape') { if (sheetKind && !sheetLock) closeSheet(); return; }
   if (!S || el.game.hidden) return;
-  const focus = document.activeElement;
+  const focus = document.activeElement as HTMLElement | null;
   const onBoard = focus && focus.classList && focus.classList.contains('tile');
   const k = e.key.toLowerCase();
   if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) {
     e.preventDefault();
-    let i = onBoard ? +focus.dataset.i : Math.floor(G.SIZE / 2);
+    let i = onBoard ? +focus!.dataset.i! : Math.floor(G.SIZE / 2);
     const x = i % G.COLS, y = Math.floor(i / G.COLS);
     if (k === 'arrowup') i = G.idx(x, Math.max(0, y - 1));
     if (k === 'arrowdown') i = G.idx(x, Math.min(G.ROWS - 1, y + 1));
@@ -2535,7 +2610,7 @@ document.addEventListener('keydown', (e) => {
     return;
   }
   if (guard() || sheetKind) return;
-  if (k === 'f' && onBoard) { e.preventDefault(); doFlag(+focus.dataset.i); }
+  if (k === 'f' && onBoard) { e.preventDefault(); doFlag(+focus!.dataset.i!); }
   else if (k === '1') apply(G.setMode(S, 'explore'));
   else if (k === '2') apply(G.setMode(S, 'flag'));
   else if (k === '3') apply(G.setMode(S, 'scroll'));
@@ -2550,7 +2625,7 @@ addEventListener('orientationchange', () => setTimeout(fitBoard, 220));
 if (window.ResizeObserver) new ResizeObserver(fitBoard).observe(el.wrap);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) fitBoard(); });
 window.addEventListener('resize', () => {
-  if (el.combatPop && !el.combatPop.hidden && S && S.pendingCombat >= 0) placeCombatPop(S.pendingCombat);
+  if (el.combatPop && !el.combatPop.hidden && state && state.pendingCombat >= 0) placeCombatPop(state.pendingCombat);
 });
 document.addEventListener('pointerdown', () => audio.init(), { once: true });
 document.addEventListener('gesturestart', (e) => e.preventDefault());
@@ -2558,11 +2633,11 @@ document.addEventListener('gesturestart', (e) => e.preventDefault());
 /* ─────────── 启动 ─────────── */
 // 静态骨架的文案挂在 data-i18n 上，HTML 里的中文只作为无脚本时的兜底。
 function applyI18n() {
-  for (const n of document.querySelectorAll('[data-i18n]')) n.textContent = tr(n.dataset.i18n);
-  for (const n of document.querySelectorAll('[data-i18n-html]')) n.innerHTML = tr(n.dataset.i18nHtml);
-  for (const n of document.querySelectorAll('[data-i18n-aria]')) n.setAttribute('aria-label', tr(n.dataset.i18nAria));
-  const desc = document.querySelector('meta[data-i18n-desc]');
-  if (desc) desc.setAttribute('content', tr(desc.dataset.i18nDesc));
+  for (const n of document.querySelectorAll<HTMLElement>('[data-i18n]')) n.textContent = tr(n.dataset.i18n!);
+  for (const n of document.querySelectorAll<HTMLElement>('[data-i18n-html]')) n.innerHTML = tr(n.dataset.i18nHtml!);
+  for (const n of document.querySelectorAll<HTMLElement>('[data-i18n-aria]')) n.setAttribute('aria-label', tr(n.dataset.i18nAria!));
+  const desc = document.querySelector<HTMLMetaElement>('meta[data-i18n-desc]');
+  if (desc) desc.setAttribute('content', tr(desc.dataset.i18nDesc!));
   document.title = tr('ui.meta.title');
 }
 
@@ -2573,11 +2648,11 @@ fitBoard();
 
 // 便于自动化测试与调试
 window.__game = {
-  get state() { return S; },
+  get state() { return state; },
   api: G, fx, audio,
   tap: doTap, flag: doFlag, apply,
   start: startRun, resume: resumeRun, toTitle,
   sheet: () => sheetKind,
   closeSheet, openEvent, openHelp, openCodex, openRelicDraw, openLevelDraw, openTalentDraw, openBonus, openCombat, openLog,
-  setDifficulty: (d) => { difficulty = d; renderTitle(); },
+  setDifficulty: (d: string) => { difficulty = d; renderTitle(); },
 };

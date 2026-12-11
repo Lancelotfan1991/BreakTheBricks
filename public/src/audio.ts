@@ -1,17 +1,49 @@
 // WebAudio 合成音效 —— 无外部音频资源
 const STORE = 'bbr.audio';
 
+interface ToneOpts {
+  freq?: number;
+  to?: number | null;
+  type?: OscillatorType;
+  dur?: number;
+  vol?: number;
+  delay?: number;
+  attack?: number;
+  curve?: 'exp' | 'linear';
+}
+
+interface BurstOpts {
+  dur?: number;
+  vol?: number;
+  freq?: number;
+  type?: BiquadFilterType;
+  q?: number;
+  delay?: number;
+  sweep?: number | null;
+}
+
+interface Ambience {
+  oscs: OscillatorNode[];
+  air: AudioBufferSourceNode;
+  g: GainNode;
+}
+
 export class Audio {
+  ctx: AudioContext | null = null;
+  master: GainNode | null = null;
+  sfx: GainNode | null = null;
+  amb: GainNode | null = null;
+  enabled: boolean;
+  started = false;
+  private _noise: AudioBuffer | null = null;
+  private _amb: Ambience | null = null;
+  private _dripTimer = 0;
+
   constructor() {
-    this.ctx = null;
     this.enabled = localStorage.getItem(STORE) !== '0';
-    this.started = false;
-    this._noise = null;
-    this._amb = null;
-    this._dripTimer = 0;
   }
 
-  init() {
+  init(): void {
     if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return; }
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
@@ -33,25 +65,26 @@ export class Audio {
     this.startAmbience();
   }
 
-  toggle() {
+  toggle(): boolean {
     this.enabled = !this.enabled;
     localStorage.setItem(STORE, this.enabled ? '1' : '0');
     if (this.ctx) {
-      this.master.gain.cancelScheduledValues(this.ctx.currentTime);
-      this.master.gain.setTargetAtTime(this.enabled ? 0.9 : 0, this.ctx.currentTime, 0.05);
+      this.master!.gain.cancelScheduledValues(this.ctx.currentTime);
+      this.master!.gain.setTargetAtTime(this.enabled ? 0.9 : 0, this.ctx.currentTime, 0.05);
     }
     if (this.enabled) this.play('ui');
     return this.enabled;
   }
 
-  startAmbience() {
+  startAmbience(): void {
     if (!this.ctx || this._amb) return;
     const c = this.ctx, t = c.currentTime;
     const g = c.createGain(); g.gain.value = 0.5;
     const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 240; lp.Q.value = 0.7;
-    g.connect(lp); lp.connect(this.amb);
-    const oscs = [];
-    for (const [f, type, vol] of [[55, 'sine', 0.5], [82.4, 'triangle', 0.22], [110.3, 'sine', 0.14]]) {
+    g.connect(lp); lp.connect(this.amb!);
+    const oscs: OscillatorNode[] = [];
+    const voices: [number, OscillatorType, number][] = [[55, 'sine', 0.5], [82.4, 'triangle', 0.22], [110.3, 'sine', 0.14]];
+    for (const [f, type, vol] of voices) {
       const o = c.createOscillator(); o.type = type; o.frequency.value = f;
       const og = c.createGain(); og.gain.value = vol;
       o.connect(og); og.connect(g); o.start(); oscs.push(o);
@@ -62,13 +95,13 @@ export class Audio {
     const air = c.createBufferSource(); air.buffer = this._noise; air.loop = true;
     const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 620; bp.Q.value = 0.5;
     const ag = c.createGain(); ag.gain.value = 0.035;
-    air.connect(bp); bp.connect(ag); ag.connect(this.amb); air.start();
-    this.amb.gain.setTargetAtTime(0.16, t, 2.4);
+    air.connect(bp); bp.connect(ag); ag.connect(this.amb!); air.start();
+    this.amb!.gain.setTargetAtTime(0.16, t, 2.4);
     this._amb = { oscs, air, g };
     this._scheduleDrip();
   }
 
-  _scheduleDrip() {
+  private _scheduleDrip(): void {
     clearTimeout(this._dripTimer);
     this._dripTimer = setTimeout(() => {
       if (this.ctx && this.enabled) this._drip();
@@ -76,8 +109,8 @@ export class Audio {
     }, 7000 + Math.random() * 13000);
   }
 
-  _drip() {
-    const c = this.ctx, t = c.currentTime;
+  private _drip(): void {
+    const c = this.ctx!, t = c.currentTime;
     const o = c.createOscillator(); o.type = 'sine';
     const f = 700 + Math.random() * 900;
     o.frequency.setValueAtTime(f, t);
@@ -86,11 +119,11 @@ export class Audio {
     g.gain.setValueAtTime(0, t);
     g.gain.linearRampToValueAtTime(0.05, t + 0.008);
     g.gain.exponentialRampToValueAtTime(0.0001, t + 0.3);
-    o.connect(g); g.connect(this.amb); o.start(t); o.stop(t + 0.34);
+    o.connect(g); g.connect(this.amb!); o.start(t); o.stop(t + 0.34);
   }
 
-  _tone({ freq = 440, to = null, type = 'sine', dur = 0.18, vol = 0.2, delay = 0, attack = 0.006, curve = 'exp' }) {
-    const c = this.ctx, t = c.currentTime + delay;
+  private _tone({ freq = 440, to = null, type = 'sine', dur = 0.18, vol = 0.2, delay = 0, attack = 0.006, curve = 'exp' }: ToneOpts): void {
+    const c = this.ctx!, t = c.currentTime + delay;
     const o = c.createOscillator(); o.type = type;
     o.frequency.setValueAtTime(freq, t);
     if (to) o.frequency[curve === 'exp' ? 'exponentialRampToValueAtTime' : 'linearRampToValueAtTime'](Math.max(20, to), t + dur);
@@ -98,11 +131,11 @@ export class Audio {
     g.gain.setValueAtTime(0.0001, t);
     g.gain.linearRampToValueAtTime(vol, t + attack);
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    o.connect(g); g.connect(this.sfx); o.start(t); o.stop(t + dur + 0.04);
+    o.connect(g); g.connect(this.sfx!); o.start(t); o.stop(t + dur + 0.04);
   }
 
-  _burst({ dur = 0.2, vol = 0.2, freq = 1200, type = 'lowpass', q = 1, delay = 0, sweep = null }) {
-    const c = this.ctx, t = c.currentTime + delay;
+  private _burst({ dur = 0.2, vol = 0.2, freq = 1200, type = 'lowpass', q = 1, delay = 0, sweep = null }: BurstOpts): void {
+    const c = this.ctx!, t = c.currentTime + delay;
     const s = c.createBufferSource(); s.buffer = this._noise;
     s.playbackRate.value = 0.8 + Math.random() * 0.5;
     const f = c.createBiquadFilter(); f.type = type; f.frequency.setValueAtTime(freq, t); f.Q.value = q;
@@ -111,10 +144,10 @@ export class Audio {
     g.gain.setValueAtTime(0.0001, t);
     g.gain.linearRampToValueAtTime(vol, t + 0.008);
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    s.connect(f); f.connect(g); g.connect(this.sfx); s.start(t); s.stop(t + dur + 0.04);
+    s.connect(f); f.connect(g); g.connect(this.sfx!); s.start(t); s.stop(t + dur + 0.04);
   }
 
-  play(name) {
+  play(name: string): void {
     if (!this.enabled) return;
     this.init();
     if (!this.ctx) return;

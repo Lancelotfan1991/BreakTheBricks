@@ -15,7 +15,8 @@
     "pretest": "npm run build",
     "predeploy": "npm run build",
     "predev": "npm run build",
-    "presim": "npm run build"
+    "presim": "npm run build",
+    "preapk": "npm run build"
   },
   "dependencies": {
     "@capacitor/android": "^6.2.3",

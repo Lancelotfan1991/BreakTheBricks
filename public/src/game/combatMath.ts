@@ -1,6 +1,5 @@
 import { HEART } from './content/monsters.js';
 import type { CombatPlayer, CombatMob, MobAttack, HeartPhaseId, ForecastResult } from './types.js';
-import { isMobKind } from './geometry.js';
 
 export const hitDamage = (atk: number, def: number): number => Math.max(1, atk - def);
 // 角斗士看的是「场上已显示的存活怪物」：探明即亮相，击杀后离场。

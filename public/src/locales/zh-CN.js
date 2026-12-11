@@ -1,5 +1,0 @@
-import ui from './zh-CN/ui.js';
-import world from './zh-CN/world.js';
-import log from './zh-CN/log.js';
-const catalog = { ...world, ...log, ...ui };
-export default catalog;
