@@ -11,7 +11,7 @@
     "noImplicitOverride": true,
     "noFallthroughCasesInSwitch": true,
     "forceConsistentCasingInFileNames": true,
-    "rootDir": "public/src",
+    "rootDir": "src",
     "outDir": "public/src",
     "noEmitOnError": true,
     "skipLibCheck": true,
@@ -19,7 +19,7 @@
     "verbatimModuleSyntax": true
   },
   "include": [
-    "public/src/**/*.ts"
+    "src/**/*.ts"
   ],
   "exclude": []
 }
