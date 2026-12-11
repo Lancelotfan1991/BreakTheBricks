@@ -18,7 +18,7 @@ const el = {
   sanityBtn: $('#sanityBtn'), sanityText: $('#sanityText'), statusChips: $('#statusChips'),
   sanityFx: $('#sanityFx'),
   atk: $('#atkVal'), def: $('#defVal'), gold: $('#goldVal'), lv: $('#lvNum'), ring: $('#xpRing'),
-  threat: $('#threatVal'), threatChip: $('#threatChip'), keyChip: $('#keyChip'), themeChip: $('#themeChip'),
+  threat: $('#threatVal'), threatChip: $('#threatChip'), keyChip: $('#keyChip'), keyToothChip: $('#keyToothChip'), keyHandleChip: $('#keyHandleChip'), bookChapterChip: $('#bookChapterChip'), themeChip: $('#themeChip'),
   cons: $('#actConsumables'), consLabel: $('#consLabel'), consCount: $('#consCount'), flag: $('#flagCount'),
   log: $('#logLine'), ticker: document.querySelector('.ticker'),
   scrim: $('#scrim'), sheet: $('#sheet'), sheetBody: $('#sheetBody'),
@@ -51,11 +51,12 @@ let solveTimers = [];
 
 function loadMeta() {
   try {
-    const m = Object.assign({ wins: 0, runs: 0, medals: {}, logs: {} }, JSON.parse(localStorage.getItem(META_KEY) || '{}'));
+    const m = Object.assign({ wins: 0, runs: 0, medals: {}, logs: {}, endings: {} }, JSON.parse(localStorage.getItem(META_KEY) || '{}'));
+    if (!m.endings || typeof m.endings !== 'object') m.endings = {};
     if (!m.logs || typeof m.logs !== 'object') m.logs = {};
     m.medals = G.sanitizeMedals(m.medals);
     return m;
-  } catch { return { wins: 0, runs: 0, medals: {} }; }
+  } catch { return { wins: 0, runs: 0, medals: {}, endings: {} }; }
 }
 function saveMeta() { localStorage.setItem(META_KEY, JSON.stringify(meta)); }
 function saveRun() {
@@ -230,10 +231,14 @@ function tileView(t) {
     if (t.kind === 'wheel') { cls += ' tile-event tile-wheel tile-pick'; n = t.n; inner = svg('wheel') + iconNum(n); return { cls, inner, n, label }; }
     if (t.kind === 'sacrifice') { cls += ' tile-event tile-box tile-pick'; n = t.n; inner = svg('box') + iconNum(n); return { cls, inner, n, label }; }
     if (t.kind === 'hut') { cls += ' tile-event tile-hut tile-pick'; n = t.n; inner = svg('house') + iconNum(n); return { cls, inner, n, label }; }
+    if (t.kind === 'library') { cls += ' tile-event tile-library tile-pick'; n = t.n; inner = svg('book') + iconNum(n); return { cls, inner, n, label }; }
+    if (t.kind === 'crack') { cls += ' tile-event tile-crack tile-pick'; n = t.n; inner = svg('sparkle') + iconNum(n); return { cls, inner, n, label }; }
   }
   if (t.kind === 'wheel' && t.used) { cls += ' tile-event tile-wheel tile-used'; inner = svg('wheel'); n = t.n; return { cls, inner, n, label }; }
   if (t.kind === 'sacrifice' && t.used) { cls += ' tile-event tile-box tile-used'; inner = svg('box'); n = t.n; return { cls, inner, n, label }; }
   if (t.kind === 'hut' && t.used) { cls += ' tile-event tile-hut tile-used'; inner = svg('house'); n = t.n; return { cls, inner, n, label }; }
+  if (t.kind === 'library' && t.used) { cls += ' tile-event tile-library tile-used'; inner = svg('book'); n = t.n; return { cls, inner, n, label }; }
+  if (t.kind === 'crack' && t.used) { cls += ' tile-event tile-crack tile-used'; inner = svg('sparkle'); n = t.n; return { cls, inner, n, label }; }
   if (t.kind === 'corpse' && t.used) { cls += ' tile-event tile-corpse tile-used'; inner = svg('skull'); n = t.n; return { cls, inner, n, label }; }
   if (t.kind === 'bones' && t.used) { cls += ' tile-event tile-bones tile-used'; inner = svg('fang'); n = t.n; return { cls, inner, n, label }; }
   if (t.kind === 'tomb' && t.used) { cls += ' tile-event tile-tomb tile-used'; inner = svg('tomb'); n = t.n; return { cls, inner, n, label }; }
@@ -376,7 +381,7 @@ function renderHud() {
   if (S.doll) el.dollChip.setAttribute('aria-label', tr('ui.chip.doll.aria'));
   const sane = Number.isFinite(p.sanity) ? p.sanity : G.SANITY_START;
   const band = sanityBand(sane);
-  el.sanityText.textContent = `${sane}/${G.SANITY_MAX}`;
+  el.sanityText.textContent = `${sane}/${S.sanityMax || G.SANITY_MAX}`;
   el.sanityBtn.classList.remove('band-silent', 'band-sway', 'band-whisper', 'band-hear');
   el.sanityBtn.classList.add('band-' + band);
   el.sanityBtn.setAttribute('aria-label', tr('ui.hud.sanity.aria', { n: sane }));
@@ -434,6 +439,11 @@ function renderHud() {
   el.threatChip.setAttribute('aria-label', tr('ui.hud.threat.aria', { n: remain }));
   const cap = G.flagCap(S);
   el.keyChip.hidden = !S.hasKey;
+  el.keyToothChip.hidden = !S.keyTooth;
+  el.keyHandleChip.hidden = !S.keyHandle;
+  if (S.keyTooth) el.keyToothChip.setAttribute('aria-label', tr('ui.chip.key.tooth.aria'));
+  if (S.keyHandle) el.keyHandleChip.setAttribute('aria-label', tr('ui.chip.key.handle.aria'));
+  el.bookChapterChip.hidden = !S.bookChapter;
   // 主题是这一区所有机关的来源，必须在 HUD 常驻，否则玩家不知道火/图腾/复活为何出现
   const theme = G.themeOf(S);
   el.themeChip.hidden = !theme;
@@ -1060,11 +1070,11 @@ function apply(events, opts = {}) {
   render(pops);
   saveRun();
   if (events.some((e) => e.type === 'descend' || e.type === 'doorUse')) return descendSequence();
-  if (S.status === 'dead') return endSequence(false);
+  if (S.status === 'dead') return endSequence(S.ending || 'failure');
   if (S.status === 'won') {
     // 血条排空 + 重震之后再把结算页推上来，让「龙王倒下」这一下站稳
-    if (events.some((e) => e.type === 'kill' && e.mob.boss)) { busy = true; setTimeout(() => endSequence(true), 820); return; }
-    return endSequence(true);
+    if (events.some((e) => e.type === 'kill' && e.mob.boss)) { busy = true; setTimeout(() => endSequence(S.ending || 'perfect'), 820); return; }
+    return endSequence(S.ending || 'perfect');
   }
   const sv = events.find((e) => e.type === 'solved');
   // 抽屉会盖住棋盘，这时候逐格回放没人看得见，直接落到终态
@@ -1072,6 +1082,36 @@ function apply(events, opts = {}) {
   if (sv) { clearSolve(); render(); }
   if (openDrawers()) return;
   if (!opts.keepSheet && sheetKind && !sheetLock) closeSheet();
+}
+
+function openEndingChoice() {
+  const f = S.endingFloor;
+  if (f !== 30 && f !== 40) return;
+  const is30 = f === 30;
+  const canOpen = is30 ? (S.keyTooth && S.keyHandle) : S.crackAccepted;
+  const continueLabel = is30
+    ? (canOpen ? 'ui.ending.offer.key30' : 'ui.ending.offer.missing')
+    : (canOpen ? 'ui.ending.offer.cave40' : 'ui.ending.offer.cave.missing');
+  const continueSub = is30
+    ? (canOpen ? 'ui.ending.offer.key30.sub' : 'ui.ending.offer.missing.sub')
+    : (canOpen ? 'ui.ending.offer.cave40.sub' : 'ui.ending.offer.cave.missing.sub');
+  openSheet('ending', `
+    <div class="sheet-head">
+      <div><h2 class="sheet-title">${tr('ui.ending.offer.title', { floor: f })}</h2><p class="sheet-sub">${tr(is30 ? 'ui.ending.offer.sub30' : 'ui.ending.offer.sub40')}</p></div>
+      <button class="icon-btn sheet-close" data-sheet="endingClose" aria-label="${tr('ui.btn.close')}">${svg('close')}</button>
+    </div>
+    <p class="help-p">${tr(is30 ? 'ui.ending.offer.desc30' : 'ui.ending.offer.desc40')}</p>
+    ${is30 ? `<div class="statline">${tr('ui.ending.offer.parts', { tooth: tr(S.keyTooth ? 'ui.ending.offer.has' : 'ui.ending.offer.no'), handle: tr(S.keyHandle ? 'ui.ending.offer.has' : 'ui.ending.offer.no') })}</div>` : ''}
+    <button class="opt" data-sheet="endingChoice" data-choice="leave">
+      <span class="opt-ic">${svg('gate')}</span>
+      <span class="opt-tx"><b>${tr(is30 ? 'ui.ending.offer.leave30' : 'ui.ending.offer.leave40')}</b><span>${tr(is30 ? 'ending.normal.sub' : 'ending.deep.sub', { floor: f, name: G.floorName(f) })}</span></span>
+    </button>
+    <button class="opt ${canOpen ? '' : 'is-off'}" data-sheet="endingChoice" data-choice="continue" ${canOpen ? '' : 'disabled'}>
+      <span class="opt-ic">${svg('down')}</span>
+      <span class="opt-tx"><b>${tr(continueLabel)}</b><span>${tr(continueSub)}</span></span>
+    </button>
+    <div class="sheet-actions"><button class="btn btn-ghost" data-sheet="endingClose">${tr('ui.ending.offer.later')}</button></div>`);
+  audio.play('altar');
 }
 
 // 升级奖励优先：它锁住棋盘，选完才轮到战斗/祭坛/遗物
@@ -1086,7 +1126,10 @@ function openDrawers() {
   if (S.pendingWheel >= 0) { openWheel(S.pendingWheel); return true; }
   if (S.pendingSacrifice >= 0) { openBox(S.pendingSacrifice); return true; }
   if (S.pendingHut >= 0) { openHut(S.pendingHut); return true; }
+  if (S.pendingLibrary >= 0) { openLibrary(S.pendingLibrary); return true; }
+  if (S.pendingCrack >= 0) { openCrack(S.pendingCrack); return true; }
   if (S.pendingEvent >= 0) { openEvent(S.pendingEvent); return true; }
+  if (S.endingFloor > 0) { openEndingChoice(); return true; }
   if (S.themeChoices) { openTheme(); return true; }
   return false;
 }
@@ -1135,6 +1178,8 @@ function openSheet(kind, html, lock = false) {
 }
 function closeSheet() {
   if (sheetLock) return;
+  // 关掉阶梯结局面板等于「先看看」，清掉待决状态；真正做选择时先结算再关面板。
+  if (sheetKind === 'ending' && S && S.endingFloor > 0) S.endingFloor = 0;
   hideCombatPop();
   clearTimeout(attackHoldTimer);
   attackHoldUsed = false;
@@ -1624,7 +1669,7 @@ function openSanityInfo() {
     </div>`).join('');
   openSheet('info', `
     <div class="sheet-head">
-      <div><h2 class="sheet-title">${tr('ui.sanity.title')}</h2><p class="sheet-sub">${tr('ui.sanity.sub', { n: sane, max: G.SANITY_MAX })}</p></div>
+      <div><h2 class="sheet-title">${tr('ui.sanity.title')}</h2><p class="sheet-sub">${tr('ui.sanity.sub', { n: sane, max: S.sanityMax || G.SANITY_MAX })}</p></div>
       <button class="icon-btn sheet-close" data-sheet="close" aria-label="${tr('ui.btn.close')}">${svg('close')}</button>
     </div>
     <div class="sanity-stages">${rows}</div>
@@ -1674,11 +1719,15 @@ function openHut(i, result) {
     const page = result.page
       ? tr('ui.hut.reward.page', { title: tr('log.' + result.page + '.title') })
       : tr('ui.hut.reward.nopage');
+    const picked = [];
+    if ((result.picks || []).includes('heal')) picked.push(['heart', tr('ui.hut.picked.hp', { n: result.hp })]);
+    if ((result.picks || []).includes('sanity')) picked.push(['eye', tr('ui.hut.picked.sanity', { n: result.sane })]);
+    if ((result.picks || []).includes('potion')) picked.push(['potion', tr('ui.hut.reward.potion')]);
+    if ((result.picks || []).includes('magic')) picked.push(['flask', tr('ui.hut.reward.magic')]);
+    if ((result.picks || []).includes('gold')) picked.push(['coin', tr('ui.hut.picked.gold', { n: result.gold })]);
+    picked.push(['book', page]);
     openSheet('hut', `${head(tr('ui.hut.title'), tr('ui.hut.done'))}
-      <div class="statline">${result.hp > 0 ? tr('ui.hut.got', { hp: result.hp, gold: result.gold }) : tr('ui.hut.got.full', { gold: result.gold })}</div>
-      <div class="hut-list">
-        <div class="hut-item"><span class="opt-ic">${svg('book')}</span><span class="opt-tx"><b>${page}</b></span></div>
-      </div>
+      <div class="hut-list">${picked.map(([ic, tx]) => `<div class="hut-item"><span class="opt-ic">${svg(ic)}</span><span class="opt-tx"><b>${tx}</b></span></div>`).join('')}</div>
       <div class="sheet-actions"><button class="btn btn-primary btn-lg" data-sheet="close">${tr('ui.btn.close')}</button></div>`);
     audio.play('altar');
     return;
@@ -1703,8 +1752,61 @@ function openHut(i, result) {
   </div>`).join('');
   openSheet('hut', `${head(tr('ui.hut.title'), tr('ui.hut.sub'))}
     <p class="help-p">${tr('ui.hut.desc')}</p>
+    <p class="shop-hint">${tr('ui.hut.random')}</p>
     <div class="hut-list">${rows}</div>
     <div class="sheet-actions"><button class="btn btn-primary btn-lg" data-sheet="hutEnter" data-i="${i}">${svg('house')}<span>${tr('ui.hut.enter')}</span></button></div>`);
+  audio.play('altar');
+}
+
+function openLibrary(i) {
+  const t = S.tiles[i];
+  if (!t) return;
+  if (t.used) {
+    openSheet('library', `
+      <div class="sheet-head"><div><h2 class="sheet-title">${tr('ui.library.title')}</h2><p class="sheet-sub">${tr('ui.library.used')}</p></div>
+      <button class="icon-btn sheet-close" data-sheet="close" aria-label="${tr('ui.btn.close')}">${svg('close')}</button></div>
+      <div class="sheet-actions"><button class="btn btn-ghost" data-sheet="close">${tr('ui.btn.close')}</button></div>`);
+    return;
+  }
+  openSheet('library', `
+    <div class="sheet-head"><div><h2 class="sheet-title">${tr('ui.library.title')}</h2><p class="sheet-sub">${tr('ui.library.sub')}</p></div>
+    <button class="icon-btn sheet-close" data-sheet="close" aria-label="${tr('ui.btn.close')}">${svg('close')}</button></div>
+    <p class="help-p">${tr('ui.library.desc')}</p>
+    <p class="shop-hint">${tr('ui.library.warn')}</p>
+    <button class="opt opt-danger" data-sheet="libraryChoice" data-i="${i}" data-action="read">
+      <span class="opt-ic">${svg('book')}</span>
+      <span class="opt-tx"><b>${tr('ui.library.read')}</b><span>${tr('ui.library.read.sub')}</span></span>
+    </button>
+    <button class="opt" data-sheet="libraryChoice" data-i="${i}" data-action="leave">
+      <span class="opt-ic">${svg('close')}</span>
+      <span class="opt-tx"><b>${tr('ui.library.leave')}</b><span>${tr('ui.library.leave.sub')}</span></span>
+    </button>`);
+  audio.play('altar');
+}
+
+function openCrack(i) {
+  const t = S.tiles[i];
+  if (!t) return;
+  if (t.used) {
+    openSheet('crack', `
+      <div class="sheet-head"><div><h2 class="sheet-title">${tr('ui.crack.title')}</h2><p class="sheet-sub">${tr('ui.crack.used')}</p></div>
+      <button class="icon-btn sheet-close" data-sheet="close" aria-label="${tr('ui.btn.close')}">${svg('close')}</button></div>
+      <div class="sheet-actions"><button class="btn btn-ghost" data-sheet="close">${tr('ui.btn.close')}</button></div>`);
+    return;
+  }
+  const can = S.bookChapter;
+  openSheet('crack', `
+    <div class="sheet-head"><div><h2 class="sheet-title">${tr('ui.crack.title')}</h2><p class="sheet-sub">${tr('ui.crack.sub')}</p></div>
+    <button class="icon-btn sheet-close" data-sheet="close" aria-label="${tr('ui.btn.close')}">${svg('close')}</button></div>
+    <p class="help-p">${tr('ui.crack.desc')}</p>
+    <button class="opt ${can ? '' : 'is-off'}" data-sheet="crackChoice" data-i="${i}" data-action="give" ${can ? '' : 'disabled'}>
+      <span class="opt-ic">${svg('book')}</span>
+      <span class="opt-tx"><b>${tr('ui.crack.give')}</b><span>${tr(can ? 'ui.crack.give.sub' : 'ui.crack.no')}</span></span>
+    </button>
+    <button class="opt" data-sheet="crackChoice" data-i="${i}" data-action="refuse">
+      <span class="opt-ic">${svg('close')}</span>
+      <span class="opt-tx"><b>${tr('ui.crack.refuse')}</b><span>${tr('ui.crack.refuse.sub')}</span></span>
+    </button>`);
   audio.play('altar');
 }
 
@@ -1953,6 +2055,7 @@ function openHelp() {
     <div class="help-sec">
       <h3 class="help-h">${tr('ui.help.keys.h')}</h3>
       <p class="help-p">${tr('ui.help.keys.p')}</p>
+      <p class="help-p" style="opacity:.5;font-size:10px">${tr('ui.help.credit')}</p>
     </div>
     <div class="sheet-actions">
       <button class="btn btn-ghost" data-sheet="codex">${svg('relic')}<span>${tr('ui.btn.codex')}</span></button>
@@ -1974,9 +2077,12 @@ function openMenu() {
     <div class="sheet-actions"><button class="btn btn-primary btn-lg" data-sheet="close">${tr('ui.menu.resume')}</button></div>`);
 }
 
-function endSequence(win) {
+function endSequence(ending = 'failure') {
+  const win = ending !== 'failure';
   clearSolve();
   busy = true;
+  const isNewEnding = !meta.endings[ending];
+  meta.endings[ending] = true;
   meta.runs++;
   if (win) meta.wins++;
   const newMedal = win && G.awardTalentMedal(meta, S.talent);
@@ -1995,11 +2101,12 @@ function endSequence(win) {
     busy = false;
     const st = S.stats;
     openSheet(win ? 'win' : 'death', `
-      <div class="result ${win ? 'win' : ''}">
-        <div class="result-ic">${svg(win ? 'crown' : 'skull')}</div>
-        <h2 class="result-title">${win ? tr('ui.result.win.title') : tr('ui.result.death.title')}</h2>
-        <p class="result-sub">${win ? tr('ui.result.win.sub') : tr('ui.result.death.sub', { floor: S.floor, name: G.floorName(S.floor) })}</p>
+      <div class="result ${win ? 'win' : ''} ending-${ending}">
+        <div class="result-ic">${svg({ failure: 'skull', normal: 'gate', deep: 'stairs', perfect: 'heart' }[ending] || 'skull')}</div>
+        <h2 class="result-title">${tr('ending.' + ending + '.name')}</h2>
+        <p class="result-sub">${tr('ending.' + ending + '.sub', { floor: S.floor, name: G.floorName(S.floor) })}</p>
       </div>
+      ${isNewEnding ? `<div class="ending-new">${tr('ui.ending.new')}</div>` : ''}
       ${newMedal ? `<div class="medal-new" style="--mc:${G.talentById(S.talent).color}">
         <span class="medal-new-ic">${svg(G.talentById(S.talent).icon)}</span>
         <span><b>${tr('ui.result.medal', { name: G.talentName(G.talentById(S.talent)) })}</b></span>
@@ -2011,6 +2118,7 @@ function endSequence(win) {
         <div class="stat gold"><i>${tr('ui.result.gold')}</i><b>${st.goldEarned}</b></div>
       </div>
       <div class="gold-line">${svg('sparkle')}<span>${tr('ui.result.clears')}</span><b>${meta.wins}</b><span>${tr('ui.result.runs', { n: meta.runs })}</span></div>
+      <div class="gold-line">${svg('heart')}<span>${tr('ui.ending.collection')}</span><b>${G.ENDING_IDS.filter((id) => meta.endings[id]).length}/${G.ENDING_IDS.length}</b></div>
       <div class="sheet-actions">
         <button class="btn btn-ghost" data-sheet="title">${tr('ui.result.toTitle')}</button>
         <button class="btn btn-primary" data-sheet="again">${svg('down')}<span>${tr('ui.result.again')}</span></button>
@@ -2022,11 +2130,11 @@ function showFloorCard() {
   el.fcDepth.textContent = tr('ui.hud.depth.short', { n: S.floor });
   el.fcName.textContent = G.floorName(S.floor);
   // 幕首（1/11/21）与终层（30）各给一句旁白，其余楼层不加噪
-  const boundary = S.floor === 1 || S.floor === 11 || S.floor === 21 || S.floor === 30;
+  const boundary = [1, 11, 21, 31, 41, 50].includes(S.floor);
   if (el.fcAct) {
     el.fcAct.hidden = !boundary;
     el.fcAct.innerHTML = boundary
-      ? `<b>${tr(S.floor === 30 ? 'act.final.name' : G.actTitle(S.floor))}</b>${tr(S.floor === 30 ? 'act.final.line' : G.actLine(S.floor))}`
+      ? `<b>${tr(S.floor === 50 ? 'act.final.name' : G.actTitle(S.floor))}</b>${tr(S.floor === 50 ? 'act.final.line' : G.actLine(S.floor))}`
       : '';
   }
   el.floorCard.hidden = false;
@@ -2204,6 +2312,15 @@ function renderTitle() {
         <span class="medal-ic">${svg(t.icon)}</span><b>${G.talentName(t)}</b><i>${tr(has ? 'ui.medal.has' : 'ui.medal.lock')}</i>
       </span>`;
     }).join('')}</div>`;
+  const endingGot = G.ENDING_IDS.filter((id) => meta.endings[id]).length;
+  const endIcon = { failure: 'skull', normal: 'gate', deep: 'stairs', perfect: 'heart' };
+  el.medals.innerHTML += `<p class="medal-head">${tr('ui.title.endings', { got: endingGot, total: G.ENDING_IDS.length })}</p>
+    <div class="ending-row">${G.ENDING_IDS.map((id) => {
+      const has = !!meta.endings[id];
+      return `<span class="ending-chip${has ? ' has' : ''}" aria-label="${tr(has ? 'ui.title.ending.earned' : 'ui.title.ending.locked', { name: tr('ending.' + id + '.name') })}">
+        <span class="medal-ic">${svg(has ? endIcon[id] : 'lock')}</span><b>${has ? tr('ending.' + id + '.name') : tr('ui.ending.locked')}</b>
+      </span>`;
+    }).join('')}</div>`;
   syncSound();
 }
 
@@ -2356,6 +2473,10 @@ function onActionClick(e) {
       break;
     }
     case 'doorGo': { const i = +b.dataset.i; closeSheet(); apply(G.useDoor(S, i)); break; }
+    case 'libraryChoice': { const i = +b.dataset.i; const action = b.dataset.action; const evs = G.libraryChoose(S, i, action); consume(evs); render(); saveRun(); closeSheet(); break; }
+    case 'crackChoice': { const i = +b.dataset.i; const action = b.dataset.action; const evs = G.crackChoose(S, i, action); consume(evs); render(); saveRun(); closeSheet(); break; }
+    case 'endingChoice': { const choice = b.dataset.choice; const evs = G.chooseEnding(S, choice); closeSheet(); apply(evs); break; }
+    case 'endingClose': { if (S) S.endingFloor = 0; saveRun(); closeSheet(); break; }
     case 'theme': { const id = b.dataset.choice; closeSheet(); apply(G.chooseTheme(S, id)); break; }
     case 'eventBuy': {
       const i = +b.dataset.i;

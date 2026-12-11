@@ -399,10 +399,14 @@ test('寂静墓园：整层怪物（含精英与 Boss）都带半血复活', () 
   }
   const elite = find(s, 'elite')[0];
   assert.equal(elite.mob.reviveHp, Math.ceil(elite.mob.maxHp * G.GRAVE_REVIVE_PCT), '精英也要复活一次');
-  const boss = themedFloor(G.createRun('normal', 33), 30, 'grave');
-  const b = find(boss, 'boss')[0];
-  assert.equal(b.mob.finalBoss, true, '第 30 层是大地心脏');
-  assert.equal(b.mob.reviveHp, undefined, '最终首领按阶段结算，不吃墓园复活');
+  const boss30 = themedFloor(G.createRun('normal', 33), 30, 'grave');
+  const b30 = find(boss30, 'boss')[0];
+  assert.equal(b30.mob.id, 'abyssSovereign');
+  assert.equal(b30.mob.reviveHp, Math.ceil(b30.mob.maxHp * G.GRAVE_REVIVE_PCT), '第 30 层占位首领仍可复活');
+  const boss50 = themedFloor(G.createRun('normal', 33), 50, 'grave');
+  const b50 = find(boss50, 'boss')[0];
+  assert.equal(b50.mob.finalBoss, true, '第 50 层是大地心脏');
+  assert.equal(b50.mob.reviveHp, undefined, '最终首领按阶段结算，不吃墓园复活');
 });
 
 test('寂静墓园：预演把第二管血算进回合与承伤，击杀只结算一次', () => {

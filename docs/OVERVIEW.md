@@ -12,7 +12,7 @@
 
 | 问题 | 答案 |
 | --- | --- |
-| 这是什么 | 竖屏手机浏览器游戏：**扫雷 × Roguelite 地牢**。30 层、3 个区域、每 10 层一个 Boss，一层就是一个 7×9 的扫雷盘。 |
+| 这是什么 | 竖屏手机浏览器游戏：**扫雷 × Roguelite 地牢**。50 层、5 个章节、每 10 层一个 Boss（后两章为隐藏区域），一层就是一个 7×9 的扫雷盘。 |
 | 技术栈 | 原生 JS ES Module，**无构建、无框架、无打包**。`index.html` 直接 `<script type="module" src="src/main.js">`（`index.html:172`）。 |
 | 怎么跑起来 | `npm run dev` → `node tools/serve.mjs` → <http://localhost:5173>（`tools/serve.mjs:6`，`PORT` 环境变量可改）。也可用任意静态服务器直接托管 `public/`。 |
 | 怎么测 | `npm test`（`node --test` 跑 3 个测试文件，200 条）；`npm run sim`（AI 自动打 600 局，看胜率/平衡）。 |
@@ -25,16 +25,16 @@
 
 ## 1. 一句话定位与版本状态
 
-**一句话**：在 7×9 的砖面上用数字推理找出雷（威胁），把「插对的旗」换成战力，一路打穿 30 层、3 个主题区域、3 个 Boss。
+**一句话**：在 7×9 的砖面上用数字推理找出雷（威胁），把「插对的旗」换成战力，一路打穿 50 层、5 个章节、5 个 Boss，并收集四种结局。
 
 | 维度 | 现状 |
 | --- | --- |
-| 版本 | `package.json` → `1.0.0`；存档格式 `SAVE_VERSION = 17`（`game.js:10`） |
+| 版本 | `package.json` → `1.0.0`；存档格式 `SAVE_VERSION = 20`（`game.js:10`） |
 | 形态 | 纯静态 PWA（`public/manifest.webmanifest`、`public/sw.js`）+ Capacitor 安卓壳（`capacitor.config.json`，`appId: com.lancelotfan.breakthebrick`） |
 | 部署 | Cloudflare Pages：`wrangler.toml`（`pages_build_output_dir = "public"`），`npm run deploy` = `wrangler pages deploy public --project-name=break-the-brick` |
 | 代码量 | `game.js` ≈ 2326 行（纯逻辑）、`ui.js` ≈ 1738 行（DOM）、`zh-CN.js` ≈ 892 行文案、`styles.css` ≈ 853 行、`index.html` ≈ 180 行 |
-| 内容量 | 30 层 · 3 区域 · 3 主题 · 41 种怪（28 杂兵 + 4 守卫 + 4 小 BOSS + 4 区域首领 + 最终首领）· 65 件遗物 · 4 个天赋 · 9 种商店条目 · 6 类事件格（3 商店 + 3 遗骸）· 3 个隐藏事件 · 5 类地城机关 |
-| 测试 | 200 条 `node:test` 用例（`game.test.mjs` 175、`machines.test.mjs` 18、`i18n.test.mjs` 7），当前全绿 |
+| 内容量 | 50 层 · 5 章节 · 3 主题（后两章不叠新主题）· 43 种怪（28 杂兵 + 4 守卫 + 4 小 BOSS + 4 区域首领 + 2 占位首领 + 最终首领）· 65 件遗物 · 4 个天赋 · 9 种商店条目 · 6 类事件格（3 商店 + 3 遗骸）· 3 个隐藏事件 · 5 类地城机关 |
+| 测试 | 222 条 `node:test` 用例；当前 213 通过，9 个为既有战斗夹具失败 |
 | 存档 | `localStorage`：`bbr.run`（当前局）、`bbr.meta`（跨局战绩/勋章）、`bbr.seen`（首局引导看过没）、`bbr.diff`（上次难度）、`bbr.audio`（音效开关，`audio.js:2`） |
 | 依赖 | 运行时零依赖；只有 Capacitor 相关（`@capacitor/core`、`@capacitor/android`、`@capacitor/haptics` + CLI `@capacitor/cli`） |
 
@@ -57,11 +57,11 @@
 | ⑦ 事件 / 商店 / 祭坛 | 点开对应格 | 每层 1 个事件格（供给铺 / 遗物铺 / 神龛 / 尸体 / 骸骨 / 墓碑）、每层 1 座祭坛（第 2 层起） | `game.js:1904`、`game.js:1956` |
 | ⑧ 找阶梯 + 钥匙 | 击杀钥匙守卫 | 非 Boss 层必须持钥匙才能下楼（第 1 层免钥匙）；Boss 层必须击杀龙王 | `game.js:1990` |
 | ⑨ 下层 | 点阶梯格 | 结算金币/回血/遗物钩子 → 换区时先选主题 → `floor++` 并 `buildFloor` | `game.js:1997` |
-| ⑩ 通关 | 第 30 层大地心脏倒下 | `status = 'won'`，写 meta 战绩与职业勋章 | `game.js:2063`、`game.js:2096` |
+| ⑩ 收手 / 深入 | 第 30/40 层首领倒下后，在阶梯选择收手或继续 | 普通 / 深入结局；第 50 层大地心脏倒下进入完美结局 | `chooseEnding` / `winRun` |
 
 **回合的定义**：只有真正改变棋盘的操作才算一回合（`tapInner` 返回 `spent: true`）——插旗、切模式、看预演、无效点击全部免费（`game.js:1446` 附近注释）。地城时钟只按回合走（见 3.8）。
 
-### 2.2 30 层 / 3 区域 / 3 Boss 的节奏
+### 2.2 50 层 / 5 章 / 5 Boss 的节奏
 
 `actOf(f) = ceil(f / 10)`（`game.js:19`），`zoneDepth(f)` 是区内深度 1–10（`game.js:20`）。
 
@@ -72,10 +72,16 @@
 | 11–19 | act 2 | `inferno` 或 `totem`（玩家二选一） | — | 主题机制全开：火场 / 图腾 |
 | 20 | act 2 | 同上 | **焰狱魔君** `infernoLord` 或 **图腾巨像** `totemColossus` | 倒下后弹出**第三区主题二选一**：`grave` + 第二区没选的那个 |
 | 21–29 | act 3 | `grave` 或另一个 | — | 墓园（怪物半血复活）/ 火 / 图腾 |
-| 30 | act 3 | 同上 | **大地心脏** `heart` | 最终首领，连续三场满血首领战：外壳 → 触手 → 核心；核心倒下即通关（`winRun`） |
+| 30 | act 3 | 同上 | **深渊主宰** `abyssSovereign`（占位） | 倒下后掉宝箱；在阶梯选择「普通结局」或继续进入 31 层 |
+| 31–39 | act 4 | 不叠新主题 | — | 渊底回廊；沿用常规怪池 |
+| 40 | act 4 | 不叠新主题 | **守门者·真身** `gatekeeper`（占位） | 倒下后掉宝箱；在阶梯选择「深入结局」或继续进入 41 层 |
+| 41–49 | act 5 | 不叠新主题 | — | 大地心脏的外围 |
+| 50 | act 5 | 不叠新主题 | **大地心脏** `heart` | 连续三场满血首领战：外壳 → 触手 → 核心；核心倒下进入完美结局 |
 
-- 跨区**必须先选主题**才允许下楼：`tryDescend` 发现 `actThemes[nextAct]` 为空就设 `pendingTheme`/`themeChoices` 并拒绝（`game.js:2003` 附近）。这是整局仅有的两次路线选择。
-- 主题只由 `actThemes[2]` / `actThemes[3]` 决定，数组长度固定为 4（`game.js:22`），**首区恒为常规**。
+- 跨区选主题只发生在前三章：`tryDescend` 发现 `actThemes[nextAct]` 为空且 `nextAct <= 3` 时设 `pendingTheme`/`themeChoices` 并拒绝。第四章开始不叠新主题。
+- 主题只由 `actThemes[2]` / `actThemes[3]` 决定，数组长度 `ACTS + 1 = 6`，**首章恒为常规**。
+- 30 层阶梯锁孔需要**残钥·齿**（20 层首领必掉）和**残钥·柄**（11–30 层随机一处遗骸/匣子/小屋）。两半齐全才能开门进入 31 层，开门消耗。
+- 31–39 层的旧图书馆可读**禁书残章**：理智上限 −20、生命上限 −2，之后每下一层额外 −2 理智。持有残章且理智 <20 时，31–39 层可能生成低语裂缝；交出残章后，40 层首领倒下时才会出现通往 41 层的洞穴。
 - 怪物构成、精英、Boss 都按区域换皮：`ROSTERS` / `ELITES` / `BOSSES`（`game.js:133`–`game.js:183`）。**数值模板完全相同**，区域只换面孔（`game.js:130` 附近注释）。
 
 ### 2.3 单层内容配方（`planFloor`，`game.js:688`）
@@ -139,7 +145,7 @@
 | `BOSS_EVERY` | 10 | `game.js:9` | `isBossFloor(f) = f % 10 === 0` |
 | `ACTS` | 3 | `game.js:17` | 区域数 |
 | `THEMES` | `['inferno','totem','grave']` | `game.js:18` | 主题白名单，`deserialize` 也用它清洗 |
-| `SAVE_VERSION` | 17 | `game.js:10` | 见第 6 节 |
+| `SAVE_VERSION` | 20 | `game.js:10` | 见第 6 节 |
 | `HAZARD_TICK` | 5 | `game.js:64` | 每 5 个「花掉的操作」结算一次机关 |
 | `FLAG_BONUS_CAP` | 9 | `game.js:214` | 旗子成长加成上限（难度基数另算） |
 
@@ -200,7 +206,7 @@ gold = round((2 + 1×f) × loot)
 | `base`（第 1 区） | 洞穴蝠 / 腐黏怪 / 骸骨兵 / 织网蛛 / 穴居兽人 / 石像鬼 / 深渊怨灵 | 钥匙守卫 `guardian` | 深渊龙王 `dragon` |
 | `inferno` | 火绒蝠 / 熔心黏怪 / 焦骨兵 / 灰烬蛛 / 炎叉小鬼 / 黑曜魔像 / 烬火幽魂 | 熔火守卫 `emberWarden` | 焰狱魔君 `infernoLord` |
 | `totem` | 祭坛蝠 / 泥胚傀儡 / 刻文骸骨 / 图腾蛛 / 图腾兽人 / 石像守卫 / 守誓幽魂 | 图腾卫兵 `totemWarden` | 图腾巨像 `totemColossus` |
-| `grave` | 墓穴蝠 / 尸蜡团 / 复生骸骨 / 墓网蛛 / 食尸鬼 / 墓碑魔像 / 哀嚎幽魂 | 守墓人 `graveKeeper` | —（第 30 层固定为大地心脏） |
+| `grave` | 墓穴蝠 / 尸蜡团 / 复生骸骨 / 墓网蛛 / 食尸鬼 / 墓碑魔像 / 哀嚎幽魂 | 守墓人 `graveKeeper` | —（第 30 层固定为深渊主宰） |
 
 ### 3.4 战斗数学（确定性，无命中/暴击/浮动）
 
@@ -683,10 +689,10 @@ npm run dev            # node tools/serve.mjs → http://localhost:5173（PORT �
 | **机关（hazard）** | 叠加在地板上的额外层级：石墙、火、三种图腾、墓园复活、大地之门。不替代格子内容、不改变数字语义 | 3.8 节；`HAZARD_TICK`，`game.js:64` |
 | **事件格** | 每层 1 个、藏在砖下、非威胁：消耗品商店 / 遗物商店 / 属性神龛，以及一次性搜刮的尸体 / 骸骨 / 墓碑。第一次翻开只发现，第二次点击才进入/搜刮。商店有库存，买空即熄；遗骸搜完即空 | `SHOP_KINDS` / `REMAINS_KINDS`，`EVENT_KINDS` |
 | **钥匙守卫（elite）** | 每层 1 只（第 2 层起、非 Boss 层），持钥匙；击杀只掉钥匙，**不掉遗物** | `game.js:707`；`killMob`，`game.js:1718` 附近 |
-| **首领（boss）** | 第 10/20 层为区域首领，第 30 层固定为**大地心脏**；生成即亮、不计入数字、不偷袭。第 10/20 层倒下后解封阶梯并给主题/遗物；第 30 层倒下即通关 | `ensureBoard`；`defeatBoss` |
+| **首领（boss）** | 第 10/20 层为区域首领，30/40 层为占位首领，第 50 层为**大地心脏**；生成即亮、不计入数字、不偷袭。10/20 层倒下给主题/遗物；30/40 层在阶梯选择普通/深入结局；50 层通关 | `ensureBoard`；`defeatBoss`；`chooseEnding` |
 | **大地之门** | 全局限 1 次的回退入口，退回 5 层（避开 Boss 层），不给下楼奖励 | `useDoor`，`game.js:1841`；`doorTarget`，`game.js:973` |
 | **深度定价** | 本次新增：单价 = 基准 × `shopDepthMult(层)` × 遗物倍率，同层内不变 | `shopDepthMult`，`game.js:107` |
-| **遗物三选一** | 小 BOSS（5/15/25）与关底首领（10/20）留下的遗物宝箱，走上去点开才抽 3 件（可付费重置）；第 30 层击败即通关，不再掉箱 | `offerRelics`；`ui` |
+| **遗物三选一** | 小 BOSS（每 5 层）与第 10/20/30/40 层首领留下的遗物宝箱，走上去点开才抽 3 件（可付费重置）；第 50 层大地心脏击败即通关，不再掉箱 | `offerRelics`；`ui` |
 
 ---
 

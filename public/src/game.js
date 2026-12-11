@@ -5,17 +5,18 @@ import { t as tr, ref } from './i18n.js';
 export const COLS = 7;
 export const ROWS = 9;
 export const SIZE = COLS * ROWS;
-export const MAX_FLOOR = 30;
+export const MAX_FLOOR = 50;
 export const BOSS_EVERY = 10;
 export const MINI_EVERY = 5;   // 每 5 层一只小 BOSS（10/20/30 由关底 Boss 顶替）
-export const SAVE_VERSION = 17;
+export const SAVE_VERSION = 20;
 export const isBossFloor = (f) => f % BOSS_EVERY === 0;
 export const isFinalFloor = (f) => f >= MAX_FLOOR;
+export const ENDING_IDS = ['failure', 'normal', 'deep', 'perfect'];
 
 // ---------- 主题区域 ----------
-// 30 层分三个区域，每 10 层一换。首区只做常规扫雷；之后每次击破 Boss，
-// 玩家从两个主题里挑一个进入下一区，主题决定这 10 层叠哪种地城机制。
-export const ACTS = 3;
+// 50 层分五章。前三章沿用主题机制；后两章是隐藏区域，P1 先不叠新主题。
+export const ACTS = 5;
+export const THEMED_ACTS = 3;
 export const THEMES = ['inferno', 'totem', 'grave'];
 export const actOf = (f) => Math.min(ACTS, Math.ceil(f / BOSS_EVERY));
 export const zoneDepth = (f) => ((f - 1) % BOSS_EVERY) + 1;
@@ -36,13 +37,16 @@ export const LORE_CHAPTERS = [
   { id: 5, at: 20 },
   { id: 6, at: 25 },
   { id: 7, at: 30 },
+  { id: 8, at: 31 },
+  { id: 9, at: 40 },
+  { id: 10, at: 50 },
 ];
 export const loreUnlocked = (deep) => LORE_CHAPTERS.filter((c) => (deep || 0) >= c.at).length;
 
 export const themeIcon = (id) => (id === 'inferno' ? 'flame' : id === 'totem' ? 'totem' : 'skull');
 // 第二区固定「火 / 图腾」二选一；第三区给第二区没选的那个 + 墓园。
 export function themePairFor(s, act) {
-  if (act <= 1) return [];
+  if (act <= 1 || act > THEMED_ACTS) return [];
   if (act === 2) return ['inferno', 'totem'];
   return [s.actThemes[2] === 'inferno' ? 'totem' : 'inferno', 'grave'];
 }
@@ -291,6 +295,11 @@ const BOSSES = {
   totem: { id: 'totemColossus', icon: 'totem', race: 'construct', hp: 1, atk: 1, def: 0 },
   grave: { id: 'graveLord', icon: 'skull', race: 'undead', hp: 1, atk: 1, def: 0 },
 };
+// 30/40 层是新章的占位首领，真正机制留到后续内容期。
+const SPECIAL_BOSSES = {
+  30: { id: 'abyssSovereign', icon: 'dragon', race: 'elemental', hp: 60, atk: 18, def: 3, xp: 12, gold: 80 },
+  40: { id: 'gatekeeper', icon: 'guardian', race: 'construct', hp: 75, atk: 20, def: 4, xp: 14, gold: 100 },
+};
 
 // 怪物技能值：着火/剧毒的初始强度由怪种决定，不再用全局固定数。
 const MOB_SKILLS = {
@@ -316,6 +325,8 @@ const MOB_SKILLS = {
   infernoLord: { burn: 4 },
   totemColossus: { poison: 4 },
   graveLord: { poison: 6 },
+  abyssSovereign: { poison: 4 },
+  gatekeeper: { burn: 3 },
 };
 export const mobSkills = (m) => (m && (m.burn || m.poison)) ? { burn: m.burn || 0, poison: m.poison || 0 } : null;
 
@@ -356,6 +367,8 @@ export const LOG_ZONES = [
   { id: 'trench', from: 23, to: 26 },
   { id: 'time', from: 27, to: 29 },
   { id: 'eye', from: 30, to: 30 },
+  { id: 'corridor', from: 31, to: 40 },
+  { id: 'vein', from: 41, to: 50 },
 ];
 export const logZoneOf = (f) => (LOG_ZONES.find((z) => f >= z.from && f <= z.to) || LOG_ZONES[0]).id;
 export const LOG_PAGES = [
@@ -378,6 +391,12 @@ export const LOG_PAGES = [
   { id: 'time17', zone: 'time' },
   { id: 'time18', zone: 'time' },
   { id: 'eye19', zone: 'eye' },
+  { id: 'corridor1', zone: 'corridor' },
+  { id: 'corridor2', zone: 'corridor' },
+  { id: 'corridor3', zone: 'corridor' },
+  { id: 'vein4', zone: 'vein' },
+  { id: 'vein5', zone: 'vein' },
+  { id: 'vein6', zone: 'vein' },
 ];
 export const logPagesOf = (zone) => LOG_PAGES.filter((p) => p.zone === zone);
 // 掉一页：只看当前层、当前区带的池子，本局不重复；最后一层必出一页
@@ -387,7 +406,7 @@ export function rollLogPage(s) {
   const found = new Set(s.logFound || []);
   const pool = logPagesOf(zone).filter((p) => !found.has(p.id));
   if (!pool.length) return null;
-  const chance = s.floor >= 30 ? 1 : LOG_CHANCE;
+  const chance = (s.floor >= 30 && s.floor <= 30) || s.floor >= 50 ? 1 : LOG_CHANCE;
   if (rand(s) > chance) return null;
   return pool[Math.floor(rand(s) * pool.length)].id;
 }
@@ -567,73 +586,74 @@ export function relicRarityWeights(floor = 1) {
 }
 
 export const RELICS = [
-  { id: 'spikeSoles', icon: 'boot', cat: 'explore', rarity: 'common' },
-  { id: 'carefulStep', icon: 'hand', cat: 'explore', rarity: 'common' },
-  { id: 'trapSalvage', icon: 'coin', cat: 'explore', rarity: 'common' },
-  { id: 'tally', icon: 'tally', cat: 'explore', rarity: 'common' },
-  { id: 'pennant', icon: 'flag', cat: 'explore', rarity: 'common' },
-  { id: 'blastWave', icon: 'bomb', cat: 'explore', rarity: 'common' },
-  { id: 'bannerLord', icon: 'flag', cat: 'explore', rarity: 'rare' },
-  { id: 'bannerBearer', icon: 'flag', cat: 'explore', rarity: 'rare' },
-  { id: 'cartographer', icon: 'scroll', cat: 'explore', rarity: 'rare' },
-  { id: 'chronicle', icon: 'book', cat: 'explore', rarity: 'rare' },
-  { id: 'perfectMind', icon: 'eye', cat: 'explore', rarity: 'epic' },
-  { id: 'steadyNerve', icon: 'hand', cat: 'explore', rarity: 'epic' },
-  { id: 'treasureBell', icon: 'chest', cat: 'explore', rarity: 'epic' },
+  { id: 'spikeSoles', icon: 'rl-spikeSoles', cat: 'explore', rarity: 'common' },
+  { id: 'carefulStep', icon: 'rl-carefulStep', cat: 'explore', rarity: 'common' },
+  { id: 'trapSalvage', icon: 'rl-trapSalvage', cat: 'explore', rarity: 'common' },
+  { id: 'tally', icon: 'rl-tally', cat: 'explore', rarity: 'common' },
+  { id: 'pennant', icon: 'rl-pennant', cat: 'explore', rarity: 'common' },
+  { id: 'blastWave', icon: 'rl-blastWave', cat: 'explore', rarity: 'common' },
+  { id: 'bannerLord', icon: 'rl-bannerLord', cat: 'explore', rarity: 'rare' },
+  { id: 'bannerBearer', icon: 'rl-bannerBearer', cat: 'explore', rarity: 'rare' },
+  { id: 'cartographer', icon: 'rl-cartographer', cat: 'explore', rarity: 'rare' },
+  { id: 'chronicle', icon: 'rl-chronicle', cat: 'explore', rarity: 'rare' },
+  { id: 'perfectMind', icon: 'rl-perfectMind', cat: 'explore', rarity: 'epic' },
+  { id: 'steadyNerve', icon: 'rl-steadyNerve', cat: 'explore', rarity: 'epic' },
+  { id: 'treasureBell', icon: 'rl-treasureBell', cat: 'explore', rarity: 'epic' },
 
-  { id: 'thornMail', icon: 'shield', cat: 'combat', rarity: 'common' },
-  { id: 'whetstone', icon: 'sword', cat: 'combat', rarity: 'common' },
-  { id: 'ribguard', icon: 'shield', cat: 'combat', rarity: 'common' },
-  { id: 'bloodSac', icon: 'heart', cat: 'combat', rarity: 'common' },
-  { id: 'spikedMail', icon: 'shield', cat: 'combat', rarity: 'common' },
-  { id: 'dragonWard', icon: 'dragon', cat: 'combat', rarity: 'rare' },
-  { id: 'guardianBane', icon: 'key', cat: 'combat', rarity: 'rare' },
-  { id: 'vampiricEdge', icon: 'fang', cat: 'combat', rarity: 'common' },
-  { id: 'heartEater', icon: 'fang', cat: 'combat', rarity: 'rare' },
+  { id: 'thornMail', icon: 'rl-thornMail', cat: 'combat', rarity: 'common' },
+  { id: 'whetstone', icon: 'rl-whetstone', cat: 'combat', rarity: 'common' },
+  { id: 'ribguard', icon: 'rl-ribguard', cat: 'combat', rarity: 'common' },
+  { id: 'bloodSac', icon: 'rl-bloodSac', cat: 'combat', rarity: 'common' },
+  { id: 'spikedMail', icon: 'rl-spikedMail', cat: 'combat', rarity: 'common' },
+  { id: 'dragonWard', icon: 'rl-dragonWard', cat: 'combat', rarity: 'rare' },
+  { id: 'guardianBane', icon: 'rl-guardianBane', cat: 'combat', rarity: 'rare' },
+  { id: 'vampiricEdge', icon: 'rl-vampiricEdge', cat: 'combat', rarity: 'common' },
+  { id: 'heartEater', icon: 'rl-heartEater', cat: 'combat', rarity: 'rare' },
   { id: 'fuse', icon: 'fuse', cat: 'combat', rarity: 'rare' },
-  { id: 'warPaint', icon: 'paint', cat: 'combat', rarity: 'common' },
-  { id: 'momentum', icon: 'sparkle', cat: 'combat', rarity: 'epic' },
-  { id: 'bonePlate', icon: 'shield', cat: 'combat', rarity: 'epic' },
-  { id: 'bastion', icon: 'shield', cat: 'combat', rarity: 'epic' },
-  { id: 'whetSoul', icon: 'sword', cat: 'combat', rarity: 'rare' },
-  { id: 'siegeBreak', icon: 'sword', cat: 'combat', rarity: 'rare' },
-  { id: 'moraleBreak', icon: 'fang', cat: 'combat', rarity: 'rare' },
-  { id: 'recoilMail', icon: 'shield', cat: 'combat', rarity: 'rare' },
-  { id: 'vigor', icon: 'heart', cat: 'combat', rarity: 'rare' },
+  { id: 'warPaint', icon: 'rl-warPaint', cat: 'combat', rarity: 'common' },
+  { id: 'momentum', icon: 'rl-momentum', cat: 'combat', rarity: 'epic' },
+  { id: 'bonePlate', icon: 'rl-bonePlate', cat: 'combat', rarity: 'epic' },
+  { id: 'bastion', icon: 'rl-bastion', cat: 'combat', rarity: 'epic' },
+  { id: 'whetSoul', icon: 'rl-whetSoul', cat: 'combat', rarity: 'rare' },
+  { id: 'siegeBreak', icon: 'rl-siegeBreak', cat: 'combat', rarity: 'rare' },
+  { id: 'moraleBreak', icon: 'rl-moraleBreak', cat: 'combat', rarity: 'rare' },
+  { id: 'recoilMail', icon: 'rl-recoilMail', cat: 'combat', rarity: 'rare' },
+  { id: 'vigor', icon: 'rl-vigor', cat: 'combat', rarity: 'rare' },
 
-  { id: 'ironStomach', icon: 'flask', cat: 'supply', rarity: 'common' },
-  { id: 'wardLantern', icon: 'torch', cat: 'supply', rarity: 'common' },
-  { id: 'mindBell', icon: 'bell', cat: 'supply', rarity: 'common' },
-  { id: 'wormwood', icon: 'flask', cat: 'supply', rarity: 'common' },
-  { id: 'wetFelt', icon: 'shield', cat: 'supply', rarity: 'common' },
-  { id: 'alchemist', icon: 'potion', cat: 'supply', rarity: 'rare' },
-  { id: 'shieldCore', icon: 'shield', cat: 'supply', rarity: 'rare' },
-  { id: 'rosary', icon: 'bell', cat: 'supply', rarity: 'rare' },
-  { id: 'mint', icon: 'coin', cat: 'supply', rarity: 'common' },
-  { id: 'lootSack', icon: 'coin', cat: 'supply', rarity: 'common' },
-  { id: 'bounty', icon: 'coin', cat: 'supply', rarity: 'rare' },
-  { id: 'deed', icon: 'scroll', cat: 'supply', rarity: 'common' },
-  { id: 'usury', icon: 'skull', cat: 'supply', rarity: 'rare' },
-  { id: 'deepPockets', icon: 'chest', cat: 'supply', rarity: 'common' },
+  { id: 'ironStomach', icon: 'rl-ironStomach', cat: 'supply', rarity: 'common' },
+  { id: 'wardLantern', icon: 'rl-wardLantern', cat: 'supply', rarity: 'common' },
+  { id: 'mindBell', icon: 'rl-mindBell', cat: 'supply', rarity: 'common' },
+  { id: 'wormwood', icon: 'rl-wormwood', cat: 'supply', rarity: 'common' },
+  { id: 'wetFelt', icon: 'rl-wetFelt', cat: 'supply', rarity: 'common' },
+  { id: 'alchemist', icon: 'rl-alchemist', cat: 'supply', rarity: 'rare' },
+  { id: 'shieldCore', icon: 'rl-shieldCore', cat: 'supply', rarity: 'rare' },
+  { id: 'rosary', icon: 'rl-rosary', cat: 'supply', rarity: 'rare' },
+  { id: 'mint', icon: 'rl-mint', cat: 'supply', rarity: 'common' },
+  { id: 'lootSack', icon: 'rl-lootSack', cat: 'supply', rarity: 'common' },
+  { id: 'bounty', icon: 'rl-bounty', cat: 'supply', rarity: 'rare' },
+  { id: 'deed', icon: 'rl-deed', cat: 'supply', rarity: 'common' },
+  { id: 'usury', icon: 'rl-usury', cat: 'supply', rarity: 'rare' },
+  { id: 'deepPockets', icon: 'rl-deepPockets', cat: 'supply', rarity: 'common' },
   { id: 'torch', icon: 'torch', cat: 'supply', rarity: 'common' },
-  { id: 'altarGrace', icon: 'altar', cat: 'supply', rarity: 'rare' },
-  { id: 'rations', icon: 'bread', cat: 'supply', rarity: 'common' },
-  { id: 'prospector', icon: 'eye', cat: 'supply', rarity: 'common' },
-  { id: 'powderKeg', icon: 'keg', cat: 'supply', rarity: 'common' },
-  { id: 'bombBag', icon: 'bag', cat: 'supply', rarity: 'common' },
-  { id: 'bombCache', icon: 'chest', cat: 'supply', rarity: 'common' },
-  { id: 'blastCharge', icon: 'bomb', cat: 'supply', rarity: 'rare' },
-  { id: 'siegeBlast', icon: 'flask', cat: 'supply', rarity: 'epic' },
-  { id: 'forge', icon: 'flame', cat: 'supply', rarity: 'rare' },
-  { id: 'pawnTicket', icon: 'coin', cat: 'supply', rarity: 'common' },
-  { id: 'hunterFlask', icon: 'potion', cat: 'supply', rarity: 'epic' },
-  { id: 'richBrew', icon: 'flask', cat: 'supply', rarity: 'epic' },
+  { id: 'altarGrace', icon: 'rl-altarGrace', cat: 'supply', rarity: 'rare' },
+  { id: 'rations', icon: 'rl-rations', cat: 'supply', rarity: 'common' },
+  { id: 'prospector', icon: 'rl-prospector', cat: 'supply', rarity: 'common' },
+  { id: 'powderKeg', icon: 'rl-powderKeg', cat: 'supply', rarity: 'common' },
+  { id: 'bombBag', icon: 'rl-bombBag', cat: 'supply', rarity: 'common' },
+  { id: 'bombCache', icon: 'rl-bombCache', cat: 'supply', rarity: 'common' },
+  { id: 'blastCharge', icon: 'rl-blastCharge', cat: 'supply', rarity: 'rare' },
+  { id: 'siegeBlast', icon: 'rl-siegeBlast', cat: 'supply', rarity: 'epic' },
+  { id: 'forge', icon: 'rl-forge', cat: 'supply', rarity: 'rare' },
+  { id: 'pawnTicket', icon: 'rl-pawnTicket', cat: 'supply', rarity: 'common' },
+  { id: 'hunterFlask', icon: 'rl-hunterFlask', cat: 'supply', rarity: 'epic' },
+  { id: 'richBrew', icon: 'rl-richBrew', cat: 'supply', rarity: 'epic' },
 
-  { id: 'bloodPact', icon: 'heart', cat: 'pact', rarity: 'epic' },
-  { id: 'glassCannon', icon: 'crown', cat: 'pact', rarity: 'epic' },
-  { id: 'greedyHeart', icon: 'skull', cat: 'pact', rarity: 'rare' },
-  { id: 'midas', icon: 'crown', cat: 'pact', rarity: 'epic' },
-  { id: 'vow', icon: 'lock', cat: 'pact', rarity: 'epic' },
+  { id: 'bloodPact', icon: 'rl-bloodPact', cat: 'pact', rarity: 'epic' },
+  { id: 'glassCannon', icon: 'rl-glassCannon', cat: 'pact', rarity: 'epic' },
+  { id: 'greedyHeart', icon: 'rl-greedyHeart', cat: 'pact', rarity: 'rare' },
+  { id: 'midas', icon: 'rl-midas', cat: 'pact', rarity: 'epic' },
+  { id: 'strataOath', icon: 'rl-strataOath', cat: 'pact', rarity: 'epic' },
+  { id: 'vow', icon: 'rl-vow', cat: 'pact', rarity: 'epic' },
 ];
 
 // 一局最多能拿到的遗物数：遗物层守卫 + 中途倒下的每一位龙王
@@ -725,7 +745,8 @@ function hash32(a, b) {
 }
 // 一局只开一扇门：由种子挑一个主题区（11..29）的非 Boss 层
 export function doorFloorFor(seed) {
-  const span = MAX_FLOOR - 1 - DOOR_MIN_FLOOR + 1;
+  // 大地之门仍只在前三章（第 11–29 层）出现，不进入隐藏区域。
+  const span = 29 - DOOR_MIN_FLOOR + 1;
   let f = DOOR_MIN_FLOOR + (hash32(seed | 0, 0x51ed) % span);
   while (isBossFloor(f)) f--;
   return f;
@@ -742,6 +763,13 @@ export function sacrificeFloorFor(seed) {
   if (f === wheelFloorFor(seed)) f = f < 26 ? f + 1 : f - 1;
   while (isBossFloor(f)) f = f < 26 ? f + 1 : 4;
   return f;
+}
+export function libraryFloorFor(seed) {
+  let f = 31 + (hash32(seed | 0, 0x11b2) % 9); // 31–39，避开 40 层首领
+  return f;
+}
+export function crackChanceFor(sanity) {
+  return sanity < 10 ? 0.6 : sanity < 20 ? 0.3 : 0;
 }
 export function hutFloorFor(seed) {
   let f = hiddenEventFloor(seed, 0x4ca7, 4, 24);
@@ -870,6 +898,7 @@ export function boxChoose(s, i, action) {
   if (stage >= BOX_STAGES.length) return out;
   const st = BOX_STAGES[stage];
   if (p.hp <= st.cost) { say(s, 'log.box.no', { cost: st.cost }, 'warn'); ev(out, 'deny'); return out; }
+  maybeKeyHandle(s, out, 'sacrifice');
   hurt(s, st.cost, out, 'sacrifice');
   if (s.status !== 'playing') return out;
   loseSanity(s, 3, out);
@@ -889,6 +918,53 @@ export function boxChoose(s, i, action) {
 }
 
 
+export function libraryChoose(s, i, action) {
+  const out = [];
+  if (s.status !== 'playing') return out;
+  const t = s.tiles[i];
+  if (!t || t.kind !== 'library' || t.used) return out;
+  t.used = true;
+  t.kind = 'empty';
+  s.libraryUsed = true;
+  s.pendingLibrary = -1;
+  if (action === 'read') {
+    s.bookChapter = true;
+    s.sanityMax = Math.max(20, (s.sanityMax || SANITY_MAX) - 20);
+    s.player.sanity = Math.min(s.player.sanity, s.sanityMax);
+    s.player.maxHp = Math.max(1, s.player.maxHp - 2);
+    s.player.hp = Math.min(s.player.hp, s.player.maxHp);
+    syncRelicMods(s);
+    say(s, 'log.library.read', { max: s.sanityMax }, 'bad');
+    ev(out, 'library', { action, sanityMax: s.sanityMax });
+  } else {
+    say(s, 'log.library.leave', 'warn');
+    ev(out, 'library', { action: 'leave' });
+  }
+  return out;
+}
+
+export function crackChoose(s, i, action) {
+  const out = [];
+  if (s.status !== 'playing') return out;
+  const t = s.tiles[i];
+  if (!t || t.kind !== 'crack' || t.used) return out;
+  if (action === 'give' && !s.bookChapter) { say(s, 'log.crack.no', 'warn'); ev(out, 'deny'); return out; }
+  t.used = true;
+  t.kind = 'empty';
+  s.crackUsed = true;
+  s.pendingCrack = -1;
+  if (action === 'give') {
+    s.bookChapter = false;
+    s.crackAccepted = true;
+    say(s, 'log.crack.give', 'magic');
+    ev(out, 'crack', { action: 'give' });
+  } else {
+    say(s, 'log.crack.refuse', 'warn');
+    ev(out, 'crack', { action: 'refuse' });
+  }
+  return out;
+}
+
 // 地底小屋：一局一次。进门即结算，不再做二次选择。
 export function hutEnter(s, i) {
   const out = [];
@@ -899,16 +975,20 @@ export function hutEnter(s, i) {
   s.hutUsed = true;
   s.pendingHut = -1;
   const p = s.player;
+  maybeKeyHandle(s, out, 'hut');
   // 随机 3 项，不是把整张桌子都端上来
   const pool = ['heal', 'sanity', 'potion', 'magic', 'gold'];
   const picks = [];
   while (picks.length < 3 && pool.length) picks.push(pool.splice(Math.floor(rand(s) * pool.length), 1)[0]);
   let healed = 0;
   let gold = 0;
+  let sane = 0;
+  let potion = 0;
+  let magic = 0;
   if (picks.includes('heal')) healed = heal(s, Math.ceil(p.maxHp * 0.5), out);
-  if (picks.includes('sanity')) gainSanity(s, 20, out);
-  if (picks.includes('potion')) p.potions++;
-  if (picks.includes('magic')) p.magicPotions = (p.magicPotions || 0) + 1;
+  if (picks.includes('sanity')) { const before = p.sanity; gainSanity(s, 20, out); sane = p.sanity - before; }
+  if (picks.includes('potion')) { p.potions++; potion = 1; }
+  if (picks.includes('magic')) { p.magicPotions = (p.magicPotions || 0) + 1; magic = 1; }
   if (picks.includes('gold')) gold = addGold(s, 1 + Math.floor(rand(s) * 20), out);
   const page = grantLogPage(s);
   say(s, 'log.hut.enter', { hp: healed, gold }, 'good');
@@ -916,7 +996,7 @@ export function hutEnter(s, i) {
     say(s, 'log.hut.diary', { title: ref('log.' + page + '.title') }, 'magic');
     ev(out, 'logPage', { id: page });
   }
-  ev(out, 'hut', { i, hp: healed, gold, page });
+  ev(out, 'hut', { i, hp: healed, gold, page, picks, sane, potion, magic });
   return out;
 }
 
@@ -940,6 +1020,13 @@ function rollRemains(s, kind) {
   return table[table.length - 1];
 }
 
+function maybeKeyHandle(s, out, kind) {
+  if (s.keyHandle || s.floor !== s.keyHandleFloor || s.keyHandleKind !== kind) return;
+  s.keyHandle = true;
+  say(s, 'log.key.handle', 'magic');
+  ev(out, 'keyPart', { part: 'handle' });
+}
+
 // 尸体 / 骸骨 / 墓碑：搜索一次，结果落在资源或遗物上。遗骸不会重复产出。
 export function remainsSearch(s, i) {
   const out = [];
@@ -950,6 +1037,7 @@ export function remainsSearch(s, i) {
   const kind = t.kind;
   const who = ref('event.' + kind + '.name');
   const drop = rollRemains(s, kind);
+  maybeKeyHandle(s, out, kind);
   t.used = true;
   t.kind = 'empty';
   s.pendingEvent = -1;
@@ -1207,6 +1295,23 @@ export function createRun(difficulty = 'normal', seed = Date.now()) {
     rng: seed | 0,
     difficulty: d.id,
     status: 'playing',
+    ending: null,
+    endingFloor: 0,
+    endingAck: false,
+    deathCause: '',
+    keyTooth: false,
+    keyHandle: false,
+    keyGateOpened: false,
+    keyHandleFloor: 0,
+    keyHandleKind: '',
+    sanityMax: SANITY_MAX,
+    bookChapter: false,
+    libraryUsed: false,
+    libraryFloor: 0,
+    crackUsed: false,
+    crackAccepted: false,
+    pendingLibrary: -1,
+    pendingCrack: -1,
     floor: 1,
     tiles: [],
     generated: false,
@@ -1228,7 +1333,7 @@ export function createRun(difficulty = 'normal', seed = Date.now()) {
     bossDown: false,
     doorUsed: false,
     // 按区域存主题：[1]=首区永远常规，[2]/[3] 由 Boss 后的二选一写入
-    actThemes: [null, null, null, null],
+    actThemes: [null, null, null, null, null, null],
     pendingTheme: 0,
     themeChoices: null,
     hazardClock: 0,
@@ -1260,6 +1365,7 @@ export function createRun(difficulty = 'normal', seed = Date.now()) {
     logId: 0,
   };
   s.eventSchedule = planEvents(s);
+  planKeyHandleSource(s);
   buildFloor(s);
   say(s, 'log.enter', { n: 1, name: ref('floor.1') }, 'info');
   return s;
@@ -1315,6 +1421,9 @@ export function buildFloor(s) {
   s.pendingWheel = -1;
   s.pendingSacrifice = -1;
   s.pendingHut = -1;
+  s.pendingLibrary = -1;
+  s.pendingCrack = -1;
+  s.endingFloor = 0;
   s.hazardClock = 0;
   s.relicState.firstKill = false;
   // 临时护盾只保一层：下楼清空，再由守夜灯之类的来源重新发放
@@ -1362,7 +1471,7 @@ function planEvents(s) {
   const relicsInAct = (act) => list.filter((e) => actOf(e.floor) === act && e.kind === 'shopRelic').length;
   for (let pass = 0; pass < 4; pass++) {
     let changed = false;
-    for (let act = 1; act <= 3; act++) {
+    for (let act = 1; act <= ACTS; act++) {
       if (relicsInAct(act)) continue;
       const slice = list.filter((e) => actOf(e.floor) === act);
       // 优先把遗骸格改成遗物商店，避免为了保底反而把普通商店加回来
@@ -1385,6 +1494,27 @@ function planEvents(s) {
     if (!changed) break;
   }
   return list;
+}
+
+// 残钥·柄：只藏在一处随机遗骸/匣子/小屋，位置由种子固定，玩家可能错过。
+function planKeyHandleSource(s) {
+  const cands = [];
+  for (const e of s.eventSchedule) {
+    if (e.floor >= 11 && e.floor <= 30 && REMAINS_KINDS.includes(e.kind)) cands.push({ floor: e.floor, kind: e.kind });
+  }
+  const hf = hutFloorFor(s.seed);
+  if (hf >= 11 && hf <= 30) cands.push({ floor: hf, kind: 'hut' });
+  const sf = sacrificeFloorFor(s.seed);
+  if (sf >= 11 && sf <= 30) cands.push({ floor: sf, kind: 'sacrifice' });
+  if (!cands.length) {
+    // 极端情况下把 15 层的事件改成遗骸，保证第一道门的柄一定存在。
+    const e = s.eventSchedule.find((x) => x.floor === 15);
+    if (e) e.kind = 'corpse';
+    cands.push({ floor: 15, kind: 'corpse' });
+  }
+  const c = cands[hash32(s.seed | 0, 0x4b49) % cands.length];
+  s.keyHandleFloor = c.floor;
+  s.keyHandleKind = c.kind;
 }
 
 // 宝箱数量：本身不再按层刷，只有寻宝铃这类「额外宝箱」来源；精英/关底 Boss 掉的箱子另算
@@ -1421,6 +1551,10 @@ function planFloor(s, f, d) {
     wheel: !s.wheelUsed && f === wheelFloorFor(s.seed),
     sacrifice: !s.sacrificeUsed && f === sacrificeFloorFor(s.seed),
     hut: !s.hutUsed && f === hutFloorFor(s.seed),
+    library: !s.libraryUsed && f === libraryFloorFor(s.seed),
+    crack: !s.crackUsed && s.bookChapter && !s.crackAccepted
+      && f >= 31 && f <= 39 && s.player.sanity < 20
+      && (hash32(s.seed | 0, 0x0c7a + f) % 1000) / 1000 < crackChanceFor(s.player.sanity),
     // 石墙是全地城的结构，不随主题走；Boss 层保持一对一的决斗空间。
     walls: RULES.walls && !boss && f >= WALL_MIN_FLOOR ? Math.min(WALL_MAX, WALL_MIN + Math.floor((f - WALL_MIN_FLOOR) / 8)) : 0,
     firePatches,
@@ -1479,6 +1613,10 @@ function makeMob(s, f, d, type) {
     atk = [4, 10, 15][tier - 1];
     def = tier;
     xp = 10; gold = 20 * tier;
+  }
+  if (type === 'boss' && SPECIAL_BOSSES[f]) {
+    const sp = SPECIAL_BOSSES[f];
+    return { id: sp.id, icon: sp.icon, race: sp.race, hp: sp.hp, maxHp: sp.hp, atk: sp.atk, def: sp.def, xp: sp.xp, gold: sp.gold, burn: 0, poison: 0, elite: false, boss: true, mini: false };
   }
   if (type === 'boss' && isFinalFloor(f)) {
     const st = HEART.shell;
@@ -1581,6 +1719,14 @@ export function ensureBoard(s, safeIndex) {
   if (p.hut) {
     const t = s.tiles[take(far)];
     t.kind = 'hut'; t.revealed = false; t.fire = false;
+  }
+  if (p.library) {
+    const t = s.tiles[take(far)];
+    t.kind = 'library'; t.revealed = false; t.fire = false;
+  }
+  if (p.crack) {
+    const t = s.tiles[take(far)];
+    t.kind = 'crack'; t.revealed = false; t.fire = false;
   }
   if (p.elite) {
     const t = s.tiles[take(far)];
@@ -2053,6 +2199,9 @@ function hurt(s, amount, out, source, at = -1, mobId = null) {
   ev(out, 'damage', { amount, source, at });
   if (p.hp <= 0) {
     s.status = 'dead';
+    s.ending = 'failure';
+    s.endingFloor = 0;
+    s.deathCause = source;
     s.mode = 'explore';
     const cause = source === 'mob' && mobId ? ref('mob.' + mobId + '.name') : ref('source.' + source);
     say(s, 'log.death', { floor: s.floor, cause }, 'bad');
@@ -2115,12 +2264,20 @@ export function loseSanity(s, n, out) {
   p.sanity = Math.max(0, before - n);
   sanityCross(s, before, out);
   syncStatus(s);
+  if (p.sanity <= 0 && s.status === 'playing') {
+    s.status = 'dead';
+    s.ending = 'failure';
+    s.endingFloor = 0;
+    s.deathCause = 'sanity';
+    say(s, 'log.death.sanity', 'bad');
+    ev(out, 'death', { floor: s.floor, cause: 'sanity' });
+  }
 }
 export function gainSanity(s, n, out) {
   const p = s.player;
   if (!p || !Number.isFinite(p.sanity) || n <= 0) return;
   const before = p.sanity;
-  p.sanity = Math.min(SANITY_MAX, before + n);
+  p.sanity = Math.min(s.sanityMax || SANITY_MAX, before + n);
   sanityCross(s, before, out);
   syncStatus(s);
 }
@@ -2317,6 +2474,16 @@ function openTile(s, i, out, opts = {}) {
   if (t.kind === 'hut') {
     say(s, 'log.discover.hut', 'magic');
     ev(out, 'discover', { i, kind: 'hut' });
+    return;
+  }
+  if (t.kind === 'library') {
+    say(s, 'log.discover.library', 'magic');
+    ev(out, 'discover', { i, kind: 'library' });
+    return;
+  }
+  if (t.kind === 'crack') {
+    say(s, 'log.discover.crack', 'bad');
+    ev(out, 'discover', { i, kind: 'crack' });
     return;
   }
   if (EVENT_KINDS.includes(t.kind)) {
@@ -2592,6 +2759,8 @@ function tapInner(s, i) {
     return free;
   }
   if (t.kind === 'hut' && !t.used) { s.pendingHut = i; ev(out, 'hut', { i }); return free; }
+  if (t.kind === 'library' && !t.used) { s.pendingLibrary = i; ev(out, 'library', { i }); return free; }
+  if (t.kind === 'crack' && !t.used) { s.pendingCrack = i; ev(out, 'crack', { i }); return free; }
   if (t.kind === 'wheel' && !t.used) { s.pendingWheel = i; ev(out, 'wheel', { i }); return free; }
   if (t.kind === 'sacrifice' && !t.used) { s.pendingSacrifice = i; ev(out, 'sacrifice', { i }); return free; }
   if (t.kind === 'altar' && !t.used) { s.pendingAltar = i; ev(out, 'altar', { i }); return free; }
@@ -2971,6 +3140,8 @@ export function closePending(s) {
   s.pendingWheel = -1;
   s.pendingSacrifice = -1;
   s.pendingHut = -1;
+  s.pendingLibrary = -1;
+  s.pendingCrack = -1;
   return [];
 }
 
@@ -2986,7 +3157,7 @@ export function useDoor(s, i) {
   s.pendingDoor = -1;
   s.floor = doorTarget(s);
   buildFloor(s);
-  say(s, 'log.door.go', { n: s.floor, name: ref('floor.' + s.floor) }, 'magic');
+  say(s, 'log.door.go', { n: s.floor, name: ref('chapter.' + actOf(s.floor)) }, 'magic');
   ev(out, 'doorUse', { floor: s.floor });
   brewPotion(s, out);
   return out;
@@ -3205,10 +3376,19 @@ export function tryDescend(s) {
   if (!s.stairsFound) { say(s, 'log.no.stairs', 'warn'); return out; }
   if (isBossFloor(s.floor) && !s.bossDown) { say(s, 'log.stairs.boss', 'warn'); ev(out, 'locked', { boss: true }); return out; }
   if (!isBossFloor(s.floor) && s.floor > 1 && !s.hasKey) { say(s, 'log.stairs.locked', 'warn'); ev(out, 'locked'); return out; }
+  // 30/40 层首领倒下后，阶梯会先把「收手 / 继续」摆出来；P1 暂不要求钥匙。
+  if (isBossFloor(s.floor) && (s.floor === 30 || s.floor === 40) && s.bossDown) {
+    if (!s.endingAck) {
+      s.endingFloor = s.floor;
+      ev(out, 'endingOffer', { floor: s.floor });
+      return out;
+    }
+    s.endingAck = false;
+  }
   // 跨区必须先定主题：这是整局仅有的两次路线选择，不能在没选的默认值上继续往下走。
   const next = s.floor + 1;
   const nextAct = actOf(next);
-  if (nextAct > actOf(s.floor) && !themeAt(s, next)) {
+  if (nextAct > actOf(s.floor) && nextAct <= THEMED_ACTS && !themeAt(s, next)) {
     s.pendingTheme = nextAct;
     s.themeChoices = themePairFor(s, nextAct);
     say(s, 'log.theme.required', 'warn');
@@ -3264,6 +3444,11 @@ export function tryDescend(s) {
   }
   s.floor++;
   loseSanity(s, 1, out);
+  if (s.bookChapter && s.status === 'playing') {
+    loseSanity(s, 2, out);
+    say(s, 'log.book.drain', 'bad');
+  }
+  if (s.status !== 'playing') return out;
   if (hasRelic(s, 'rosary')) gainSanity(s, 4, out);
   tickStatuses(s, out);
   if (s.status !== 'playing') return out;
@@ -3274,17 +3459,22 @@ export function tryDescend(s) {
     say(s, 'log.page.found', {}, 'magic');
     ev(out, 'logPage', { id: page });
   }
-  say(s, 'log.descend', { n: s.floor, name: ref('floor.' + s.floor), gold: bonus }, 'magic');
+  say(s, 'log.descend', { n: s.floor, name: ref('chapter.' + actOf(s.floor)), gold: bonus }, 'magic');
   ev(out, 'descend', { floor: s.floor });
   brewPotion(s, out);
   return out;
 }
 
 function defeatBoss(s, t, out) {
-  if (isFinalFloor(s.floor)) return out.concat(winRun(s));
+  if (isFinalFloor(s.floor)) return out.concat(winRun(s, 'perfect'));
   s.bossDown = true;
   say(s, 'log.boss.down', { mob: ref('mob.' + t.mob.id + '.name') }, 'good');
   ev(out, 'bossDown', { floor: s.floor });
+  if (s.floor === 20 && !s.keyTooth) {
+    s.keyTooth = true;
+    say(s, 'log.key.tooth', 'magic');
+    ev(out, 'keyPart', { part: 'tooth' });
+  }
   // 关底 Boss 掉宝箱
   t.kind = 'chest';
   t.chest = relicChest();
@@ -3293,7 +3483,7 @@ function defeatBoss(s, t, out) {
   ev(out, 'chestDrop', { i: t.i });
   // 击破第 10 / 20 层的 Boss 后，下一区的主题摆上来让玩家自己选。
   const act = actOf(s.floor);
-  if (act < ACTS && s.floor % BOSS_EVERY === 0) {
+  if (act < THEMED_ACTS && s.floor % BOSS_EVERY === 0) {
     s.pendingTheme = act + 1;
     s.themeChoices = themePairFor(s, act + 1);
     say(s, 'log.theme.offer', 'magic');
@@ -3307,7 +3497,7 @@ export function chooseTheme(s, id) {
   const out = [];
   if (s.status !== 'playing' || !s.themeChoices || !s.themeChoices.includes(id)) return out;
   const act = s.pendingTheme;
-  if (act < 2 || act > ACTS) return out;
+  if (act < 2 || act > THEMED_ACTS) return out;
   s.actThemes[act] = id;
   s.themeChoices = null;
   s.pendingTheme = 0;
@@ -3316,10 +3506,41 @@ export function chooseTheme(s, id) {
   return out;
 }
 
-function winRun(s) {
+function winRun(s, ending = 'perfect') {
   s.status = 'won';
+  s.ending = ending;
+  s.endingFloor = 0;
   say(s, 'log.win', 'good');
-  return ev([], 'win', { floor: s.floor });
+  return ev([], 'win', { floor: s.floor, ending });
+}
+
+// 30/40 层阶梯的选择：收手进入普通/深入结局，继续则真正下行。
+export function chooseEnding(s, choice) {
+  const out = [];
+  if (s.status !== 'playing' || (s.endingFloor !== 30 && s.endingFloor !== 40)) return out;
+  const floor = s.endingFloor;
+  s.endingFloor = 0;
+  if (choice === 'leave') return out.concat(winRun(s, floor === 30 ? 'normal' : 'deep'));
+  if (choice !== 'continue') return out;
+  if (floor === 30) {
+    if (!s.keyTooth || !s.keyHandle) {
+      say(s, 'log.key.missing', 'warn');
+      ev(out, 'deny');
+      return out;
+    }
+    s.keyTooth = false;
+    s.keyHandle = false;
+    s.keyGateOpened = true;
+    say(s, 'log.key.open', 'magic');
+    ev(out, 'keyOpen');
+  }
+  if (floor === 40 && !s.crackAccepted) {
+    say(s, 'log.cave.missing', 'warn');
+    ev(out, 'deny');
+    return out;
+  }
+  s.endingAck = true;
+  return out.concat(tryDescend(s));
 }
 
 // ---------- 遗物抽取 ----------
@@ -3552,6 +3773,23 @@ export function deserialize(text) {
     s.hutUsed = !!s.hutUsed;
     s.sacrificeUsed = !!s.sacrificeUsed;
     s.shopRobbed = !!s.shopRobbed;
+    s.ending = ENDING_IDS.includes(s.ending) ? s.ending : null;
+    s.endingFloor = s.endingFloor === 30 || s.endingFloor === 40 ? s.endingFloor : 0;
+    s.endingAck = !!s.endingAck;
+    s.deathCause = typeof s.deathCause === 'string' ? s.deathCause : '';
+    s.keyTooth = !!s.keyTooth;
+    s.keyHandle = !!s.keyHandle;
+    s.keyGateOpened = !!s.keyGateOpened;
+    s.keyHandleFloor = Number.isFinite(s.keyHandleFloor) ? s.keyHandleFloor : 0;
+    s.keyHandleKind = ['hut', 'sacrifice', ...REMAINS_KINDS].includes(s.keyHandleKind) ? s.keyHandleKind : '';
+    s.sanityMax = Math.min(SANITY_MAX, Math.max(20, Number.isFinite(s.sanityMax) ? s.sanityMax : SANITY_MAX));
+    s.player.sanity = Math.min(s.sanityMax, s.player.sanity);
+    s.bookChapter = !!s.bookChapter;
+    s.libraryUsed = !!s.libraryUsed;
+    s.crackUsed = !!s.crackUsed;
+    s.crackAccepted = !!s.crackAccepted;
+    s.pendingLibrary = Number.isFinite(s.pendingLibrary) ? s.pendingLibrary : -1;
+    s.pendingCrack = Number.isFinite(s.pendingCrack) ? s.pendingCrack : -1;
     s.doll = !!s.doll;
     const box = s.box && typeof s.box === 'object' ? s.box : {};
     s.box = { stage: Math.min(BOX_STAGES.length, Math.max(0, Math.floor(box.stage || 0))), done: !!box.done };
@@ -3571,9 +3809,9 @@ export function deserialize(text) {
     }
     // 主题字段同样是后加的：按白名单重建，首区永远常规
     const themes = Array.isArray(s.actThemes) ? s.actThemes : [];
-    s.actThemes = [null, null, null, null];
-    for (let a = 2; a <= ACTS; a++) s.actThemes[a] = THEMES.includes(themes[a]) ? themes[a] : null;
-    s.pendingTheme = Number.isFinite(s.pendingTheme) && s.pendingTheme >= 2 && s.pendingTheme <= ACTS ? s.pendingTheme : 0;
+    s.actThemes = Array(ACTS + 1).fill(null);
+    for (let a = 2; a <= THEMED_ACTS; a++) s.actThemes[a] = THEMES.includes(themes[a]) ? themes[a] : null;
+    s.pendingTheme = Number.isFinite(s.pendingTheme) && s.pendingTheme >= 2 && s.pendingTheme <= THEMED_ACTS ? s.pendingTheme : 0;
     s.themeChoices = Array.isArray(s.themeChoices) ? s.themeChoices.filter((id) => THEMES.includes(id)) : null;
     if (!s.pendingTheme || !s.themeChoices || !s.themeChoices.length) s.themeChoices = null;
     for (const t of s.tiles) {
@@ -3601,6 +3839,8 @@ export function tileLabel(t) {
   if (t.kind === 'wall') return tr('tile.wall.open');
   if (t.kind === 'door') return tr(t.used ? 'tile.door.used' : 'tile.door');
   if (t.kind === 'hut') return tr(t.used ? 'tile.hut.used' : 'tile.hut');
+  if (t.kind === 'library') return tr(t.used ? 'tile.library.used' : 'tile.library');
+  if (t.kind === 'crack') return tr(t.used ? 'tile.crack.used' : 'tile.crack');
   if (t.kind === 'wheel') return tr(t.used ? 'tile.wheel.used' : 'tile.wheel');
   if (t.kind === 'sacrifice') return tr(t.used ? 'tile.sacrifice.used' : 'tile.sacrifice');
   if (t.kind === 'totemMagic') return t.used ? tr('tile.totem.magic.spent') : tr('tile.totem.magic', { dmg: t.totem.dmg, left: t.totem.charges });

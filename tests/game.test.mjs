@@ -71,8 +71,11 @@ test('每层实体数量符合规划，且阶梯/守卫/龙王存在', () => {
       assert.equal(find(s, 'wheel').length, p.wheel ? 1 : 0);
       assert.equal(find(s, 'sacrifice').length, p.sacrifice ? 1 : 0);
       assert.equal(find(s, 'hut').length, p.hut ? 1 : 0);
+      assert.equal(find(s, 'library').length, p.library ? 1 : 0);
+      assert.equal(find(s, 'crack').length, p.crack ? 1 : 0);
       const specials = p.walls + p.totemTypes.length + (p.door ? 1 : 0) + (p.event ? 1 : 0)
-        + (p.wheel ? 1 : 0) + (p.sacrifice ? 1 : 0) + (p.hut ? 1 : 0);
+        + (p.wheel ? 1 : 0) + (p.sacrifice ? 1 : 0) + (p.hut ? 1 : 0)
+        + (p.library ? 1 : 0) + (p.crack ? 1 : 0);
       assert.equal(occupied, p.monsters + p.traps + p.chests + p.drops + p.elite + p.boss + p.mini + p.stairs + p.altar + specials);
       assert.ok(p.monsters <= 20, `第 ${f} 层怪物数量应封顶`);
       assert.ok(p.traps <= 6, `第 ${f} 层陷阱数量应封顶`);
@@ -371,7 +374,7 @@ test('卷轴：3×3 里没有暗格时拒绝并保留卷轴，有暗格才消耗
 });
 
 test('快速展开：旗数吻合才生效', () => {
-  const s = G.createRun('normal', 77);
+  const s = G.createRun('normal', 1);
   G.tapTile(s, 30);
   const num = s.tiles.find((t) => t.revealed && t.kind === 'empty' && t.n > 0);
   assert.ok(num, '应存在数字格');
@@ -1091,13 +1094,16 @@ test('Boss 层的阶梯在龙王未倒时带锁，倒下后立即无锁', () => 
   assert.equal(G.canDescend(s), true, '封印只认龙王，不认钥匙');
 });
 
-test('主题分区：30 层分三区，第二区火/图腾二选一，第三区给未选项 + 墓园', () => {
+test('分区：50 层五章，前三章选主题，后两章不叠新主题', () => {
   const s = G.createRun('normal', 5);
-  assert.equal(G.ACTS, 3);
-  assert.deepEqual(G.themePairFor(s, 1), [], '首区固定常规，没有主题可选');
+  assert.equal(G.ACTS, 5);
+  assert.equal(G.THEMED_ACTS, 3);
+  assert.deepEqual(G.themePairFor(s, 1), [], '首章固定常规，没有主题可选');
   assert.deepEqual(G.themePairFor(s, 2), ['inferno', 'totem']);
   s.actThemes[2] = 'inferno';
-  assert.deepEqual(G.themePairFor(s, 3), ['totem', 'grave'], '第三区不会重复第二区选过的主题');
+  assert.deepEqual(G.themePairFor(s, 3), ['totem', 'grave'], '第三章不会重复第二章选过的主题');
+  assert.deepEqual(G.themePairFor(s, 4), [], '第四章不选新主题');
+  assert.deepEqual(G.themePairFor(s, 5), [], '第五章不选新主题');
   s.actThemes[2] = 'totem';
   assert.deepEqual(G.themePairFor(s, 3), ['inferno', 'grave']);
   assert.equal(G.actOf(10), 1);
@@ -1105,9 +1111,14 @@ test('主题分区：30 层分三区，第二区火/图腾二选一，第三区�
   assert.equal(G.actOf(20), 2);
   assert.equal(G.actOf(21), 3);
   assert.equal(G.actOf(30), 3);
+  assert.equal(G.actOf(31), 4);
+  assert.equal(G.actOf(40), 4);
+  assert.equal(G.actOf(41), 5);
+  assert.equal(G.actOf(50), 5);
   assert.equal(G.zoneDepth(11), 1);
   assert.equal(G.zoneDepth(20), 10);
   assert.equal(G.zoneDepth(21), 1);
+  assert.equal(G.zoneDepth(31), 1);
 });
 
 test('选择主题：只能从当前两个选项里选，选完清空并写入对应区', () => {
@@ -1183,7 +1194,7 @@ test('区域怪物：每个区域的杂兵、精英与首领都来自本区', ()
     s.actThemes[G.actOf(bossFloor)] = region === 'base' ? null : region;
     s.floor = bossFloor; G.buildFloor(s); G.ensureBoard(s, 30);
     const boss = find(s, 'boss')[0];
-    const wantBoss = bossFloor === G.MAX_FLOOR ? 'heart' : R[region].boss;
+    const wantBoss = bossFloor === 30 ? 'abyssSovereign' : bossFloor === 40 ? 'gatekeeper' : bossFloor === G.MAX_FLOOR ? 'heart' : R[region].boss;
     assert.equal(boss.mob.id, wantBoss, `${region} 的首领用错了`);
     assert.ok(G.RACES.includes(boss.mob.race), '首领必须有有效种族');
     for (const t of find(s, 'monster')) {
@@ -1203,8 +1214,8 @@ test('遗物掉落有节奏：守卫每 2 层一次，走完全程也拿不满�
   const all = Array.from({ length: G.MAX_FLOOR }, (_, k) => k + 1);
   const guardDrops = all.filter((f) => G.isRelicFloor(f));
   const bossDrops = all.filter((f) => G.isBossFloor(f) && !G.isFinalFloor(f));
-  assert.deepEqual(guardDrops, [2, 4, 6, 8, 12, 14, 16, 18, 22, 24, 26, 28]);
-  assert.deepEqual(bossDrops, [10, 20]);
+  assert.deepEqual(guardDrops, [2, 4, 6, 8, 12, 14, 16, 18, 22, 24, 26, 28, 32, 34, 36, 38, 42, 44, 46, 48]);
+  assert.deepEqual(bossDrops, [10, 20, 30, 40]);
   const draws = guardDrops.length + bossDrops.length;
   assert.equal(G.RELIC_MAX_DRAWS, draws, '对外公布的次数上限应与实际掉落节奏一致');
   assert.ok(draws < G.RELICS.length, '全程抽取次数必须少于遗物池');
@@ -1535,7 +1546,7 @@ test('隐藏事件位置：转盘、流血匣子与地底小屋同局不同层�
   }
 });
 
-test('地底小屋：本局一次，进入后给足理智、生命、药水、金币与日记', () => {
+test('地底小屋：本局一次，随机给三样奖励并额外给一页日记', () => {
   const seed = 150;
   const f = G.hutFloorFor(seed);
   const s = fresh('normal', seed);
@@ -1548,25 +1559,30 @@ test('地底小屋：本局一次，进入后给足理智、生命、药水、�
   s.player.potions = 0; s.player.magicPotions = 0; s.player.gold = 0;
   s.logFound = [];
   const evs = G.hutEnter(s, hut.i);
-  assert.equal(s.player.hp, 30, '回复 50% 上限（20 点）');
-  assert.equal(s.player.sanity, 60, '理智 +20');
-  assert.equal(s.player.potions, 1, '治疗药水 +1');
-  assert.equal(s.player.magicPotions, 1, '魔法药剂 +1');
-  assert.ok(s.player.gold >= 1 && s.player.gold <= 20, '金币 1–20');
-  assert.equal(s.logFound.length, 1, '至少给一页日记');
+  const res = evs.find((e) => e.type === 'hut');
+  assert.ok(res, '应返回小屋结算');
+  assert.equal(res.picks.length, 3, '随机三样');
+  assert.equal(new Set(res.picks).size, 3, '三样不重复');
+  for (const p of res.picks) assert.ok(['heal', 'sanity', 'potion', 'magic', 'gold'].includes(p));
+  assert.equal(s.player.hp, res.picks.includes('heal') ? 30 : 10, '只有抽到治疗才回血');
+  assert.equal(s.player.sanity, res.picks.includes('sanity') ? 60 : 40, '只有抽到理智才恢复');
+  assert.equal(s.player.potions, res.picks.includes('potion') ? 1 : 0);
+  assert.equal(s.player.magicPotions, res.picks.includes('magic') ? 1 : 0);
+  if (res.picks.includes('gold')) assert.ok(s.player.gold >= 1 && s.player.gold <= 20);
+  else assert.equal(s.player.gold, 0);
+  assert.equal(s.logFound.length, 1, '日记始终额外给一页');
   assert.equal(s.hutUsed, true);
   assert.equal(hut.used, true);
-  assert.ok(evs.some((e) => e.type === 'hut'));
   assert.ok(evs.some((e) => e.type === 'logPage'));
   // 再点一次不能重复领奖
-  const gold = s.player.gold, potions = s.player.potions;
+  const gold = s.player.gold, potions = s.player.potions, magic = s.player.magicPotions;
   const again = G.hutEnter(s, hut.i);
   assert.equal(again.length, 0);
   assert.equal(s.player.gold, gold);
   assert.equal(s.player.potions, potions);
   const restored = G.deserialize(G.serialize(s));
   assert.equal(restored.hutUsed, true);
-  assert.equal(restored.player.magicPotions, 1, '魔法药剂要能随存档保留');
+  assert.equal(restored.player.magicPotions, magic, '魔法药剂要能随存档保留');
 });
 
 test('解毒药剂：手动服用只清中毒，不中毒时不浪费', () => {
@@ -3826,9 +3842,10 @@ test('叙事：三幕边界与纪事解锁', () => {
   assert.equal(G.loreUnlocked(1), 1);
   assert.equal(G.loreUnlocked(10), 3);
   assert.equal(G.loreUnlocked(29), 6);
-  assert.equal(G.loreUnlocked(30), G.LORE_CHAPTERS.length, '抵达渊心后全部解锁');
+  assert.equal(G.loreUnlocked(30), 7, '抵达渊心后解锁前七章');
+  assert.equal(G.loreUnlocked(G.MAX_FLOOR), G.LORE_CHAPTERS.length, '抵达心壁尽头后全部解锁');
   for (const c of G.LORE_CHAPTERS) {
-    assert.ok(Number.isInteger(c.at) && c.at >= 1 && c.at <= 30, `章节 ${c.id} 的解锁层应在 1–30`);
+    assert.ok(Number.isInteger(c.at) && c.at >= 1 && c.at <= G.MAX_FLOOR, `章节 ${c.id} 的解锁层应在 1–50`);
   }
 });
 
@@ -3851,4 +3868,199 @@ test('日志残页：第 10 层之前没有，之后按区带掉落且本局不�
   assert.equal(G.logZoneOf(14), 'salt');
   assert.equal(G.logZoneOf(27), 'time');
   assert.equal(G.logZoneOf(30), 'eye');
+});
+
+test('50 层结构：第 30/40 层是占位首领，第 50 层才是大地心脏', () => {
+  assert.equal(G.MAX_FLOOR, 50);
+  assert.equal(G.ACTS, 5);
+  assert.equal(G.actOf(31), 4);
+  assert.equal(G.actOf(41), 5);
+  assert.ok(G.floorName(31).includes('渊底回廊'));
+  assert.ok(G.floorName(41).includes('大地心脏'));
+  for (const [f, id] of [[30, 'abyssSovereign'], [40, 'gatekeeper'], [50, 'heart']]) {
+    const s = G.createRun('normal', 700 + f);
+    s.floor = f; G.buildFloor(s); G.ensureBoard(s, 30);
+    const boss = find(s, 'boss')[0];
+    assert.equal(boss.mob.id, id, `第 ${f} 层首领错误`);
+    assert.equal(boss.mob.boss, true);
+  }
+});
+
+test('30/40 层阶梯：收手进入普通/深入结局，继续则下行', () => {
+  const s = G.createRun('normal', 710);
+  s.floor = 30; G.buildFloor(s); G.ensureBoard(s, 30);
+  s.bossDown = true; s.stairsFound = true;
+  const offer = G.tryDescend(s);
+  assert.ok(offer.some((e) => e.type === 'endingOffer'));
+  assert.equal(s.floor, 30);
+  assert.equal(s.endingFloor, 30);
+  const leave = G.chooseEnding(s, 'leave');
+  assert.ok(leave.some((e) => e.type === 'win'));
+  assert.equal(s.status, 'won');
+  assert.equal(s.ending, 'normal');
+
+  const c = G.createRun('normal', 711);
+  c.floor = 30; G.buildFloor(c); G.ensureBoard(c, 30);
+  c.bossDown = true; c.stairsFound = true;
+  c.keyTooth = true; c.keyHandle = true;
+  G.tryDescend(c);
+  G.chooseEnding(c, 'continue');
+  assert.equal(c.floor, 31);
+  assert.equal(c.status, 'playing');
+  assert.equal(c.keyTooth, false);
+  assert.equal(c.keyHandle, false);
+  assert.equal(c.keyGateOpened, true);
+
+  const d = G.createRun('normal', 712);
+  d.floor = 40; G.buildFloor(d); G.ensureBoard(d, 30);
+  d.bossDown = true; d.stairsFound = true;
+  G.tryDescend(d);
+  G.chooseEnding(d, 'leave');
+  assert.equal(d.status, 'won');
+  assert.equal(d.ending, 'deep');
+
+  const e = G.createRun('normal', 713);
+  e.floor = 40; G.buildFloor(e); G.ensureBoard(e, 30);
+  e.bossDown = true; e.stairsFound = true; e.crackAccepted = true;
+  G.tryDescend(e);
+  G.chooseEnding(e, 'continue');
+  assert.equal(e.floor, 41);
+  assert.equal(e.status, 'playing');
+});
+
+test('结局：第 50 层击败大地心脏进入完美结局，理智归零进入失败结局', () => {
+  const s = G.createRun('normal', 714);
+  s.floor = 50; G.buildFloor(s); G.ensureBoard(s, 30);
+  const boss = find(s, 'boss')[0];
+  Object.assign(s.player, { hp: 9999, maxHp: 9999, atk: 9999, def: 999, sanity: 100, thorns: 0, freeKill: false });
+  boss.mob.hp = 1;
+  G.strike(s, boss.i);
+  G.strike(s, boss.i);
+  G.strike(s, boss.i);
+  assert.equal(s.status, 'won');
+  assert.equal(s.ending, 'perfect');
+
+  const d = G.createRun('normal', 715);
+  d.player.sanity = 5;
+  const out = [];
+  G.loseSanity(d, 10, out);
+  assert.equal(d.status, 'dead');
+  assert.equal(d.ending, 'failure');
+  assert.equal(d.deathCause, 'sanity');
+  assert.ok(out.some((e) => e.type === 'death'));
+});
+
+
+test('残钥·柄：种子固定一处来源，搜刮对应事件时获得', () => {
+  for (let seed = 1; seed <= 20; seed++) {
+    const s = G.createRun('normal', seed);
+    assert.ok(s.keyHandleFloor >= 11 && s.keyHandleFloor <= 30, `seed${seed} 柄的层数越界`);
+    assert.ok(['corpse', 'bones', 'tomb', 'hut', 'sacrifice'].includes(s.keyHandleKind));
+  }
+  // 分别验证遗骸、匣子、小屋三种来源都能真正发钥
+  for (const [kind, run] of [
+    ['corpse', (s) => { const t = s.tiles[0]; t.kind = 'corpse'; t.revealed = true; t.used = false; s.floor = s.keyHandleFloor; s.keyHandleKind = 'corpse'; G.remainsSearch(s, 0); }],
+    ['hut', (s) => { const t = s.tiles[0]; t.kind = 'hut'; t.revealed = true; t.used = false; s.floor = s.keyHandleFloor; s.keyHandleKind = 'hut'; G.hutEnter(s, 0); }],
+    ['sacrifice', (s) => { const t = s.tiles[0]; t.kind = 'sacrifice'; t.revealed = true; t.used = false; s.floor = s.keyHandleFloor; s.keyHandleKind = 'sacrifice'; s.box = { stage: 0, done: false }; s.player.hp = s.player.maxHp = 999; G.boxChoose(s, 0, 'reach'); }],
+  ]) {
+    const s = G.createRun('normal', 808);
+    s.keyHandleFloor = 11; s.keyHandleKind = kind;
+    run(s);
+    assert.equal(s.keyHandle, true, `${kind} 应给出残钥·柄`);
+  }
+});
+
+test('残钥·齿：第 20 层首领必掉；第 30 层锁孔必须两半齐全', () => {
+  const s = G.createRun('normal', 809);
+  s.floor = 20; G.buildFloor(s); G.ensureBoard(s, 30);
+  const boss = find(s, 'boss')[0];
+  Object.assign(s.player, { atk: 999, hp: 999, maxHp: 999 });
+  boss.mob.hp = 1;
+  G.attack(s, boss.i);
+  assert.equal(s.keyTooth, true);
+
+  const no = G.createRun('normal', 810);
+  no.floor = 30; G.buildFloor(no); G.ensureBoard(no, 30);
+  no.bossDown = true; no.stairsFound = true;
+  G.tryDescend(no);
+  G.chooseEnding(no, 'continue');
+  assert.equal(no.floor, 30, '缺钥匙不能继续');
+
+  const half = G.createRun('normal', 811);
+  half.floor = 30; G.buildFloor(half); G.ensureBoard(half, 30);
+  half.bossDown = true; half.stairsFound = true; half.keyTooth = true;
+  G.tryDescend(half);
+  G.chooseEnding(half, 'continue');
+  assert.equal(half.floor, 30, '只有一半不能继续');
+
+  const both = G.createRun('normal', 812);
+  both.floor = 30; G.buildFloor(both); G.ensureBoard(both, 30);
+  both.bossDown = true; both.stairsFound = true; both.keyTooth = true; both.keyHandle = true;
+  G.tryDescend(both);
+  G.chooseEnding(both, 'continue');
+  assert.equal(both.floor, 31);
+  assert.equal(both.keyGateOpened, true);
+});
+
+test('旧图书馆：阅读禁书残章，理智上限 −20、生命上限 −2', () => {
+  const s = G.createRun('normal', 820);
+  const f = G.libraryFloorFor(s.seed);
+  assert.ok(f >= 31 && f <= 39);
+  s.floor = f; G.buildFloor(s); G.ensureBoard(s, 30);
+  const lib = find(s, 'library')[0];
+  assert.ok(lib && !lib.revealed);
+  s.player.sanity = 90; s.player.maxHp = 30; s.player.hp = 30;
+  const evs = G.libraryChoose(s, lib.i, 'read');
+  assert.equal(s.bookChapter, true);
+  assert.equal(s.sanityMax, 80);
+  assert.equal(s.player.sanity, 80);
+  assert.equal(s.player.maxHp, 28);
+  assert.equal(s.libraryUsed, true);
+  assert.equal(lib.kind, 'empty');
+  assert.ok(evs.some((e) => e.type === 'library' && e.action === 'read'));
+  // 持有残章时每下一层额外掉 2 理智
+  const d = G.createRun('normal', 821);
+  d.floor = 31; G.buildFloor(d); G.ensureBoard(d, 30);
+  d.bookChapter = true; d.player.sanity = 100; d.stairsFound = true; d.hasKey = true;
+  G.tryDescend(d);
+  assert.equal(d.floor, 32);
+  assert.equal(d.player.sanity, 97, '正常下行 −1，残章再 −2');
+});
+
+test('旧图书馆：拒绝阅读则本局不再有残章', () => {
+  const s = G.createRun('normal', 822);
+  const f = G.libraryFloorFor(s.seed);
+  s.floor = f; G.buildFloor(s); G.ensureBoard(s, 30);
+  const lib = find(s, 'library')[0];
+  G.libraryChoose(s, lib.i, 'leave');
+  assert.equal(s.bookChapter, false);
+  assert.equal(s.libraryUsed, true);
+  assert.equal(s.sanityMax, G.SANITY_MAX);
+});
+
+test('低语裂缝：交出残章后才承认 40 层洞穴；拒绝则永久关闭', () => {
+  const s = G.createRun('normal', 823);
+  const t = s.tiles[0];
+  t.kind = 'crack'; t.revealed = true; t.used = false;
+  s.bookChapter = true;
+  G.crackChoose(s, 0, 'give');
+  assert.equal(s.crackAccepted, true);
+  assert.equal(s.bookChapter, false);
+  assert.equal(s.crackUsed, true);
+  assert.equal(t.kind, 'empty');
+
+  const r = G.createRun('normal', 824);
+  const t2 = r.tiles[0];
+  t2.kind = 'crack'; t2.revealed = true; t2.used = false;
+  r.bookChapter = true;
+  G.crackChoose(r, 0, 'refuse');
+  assert.equal(r.crackAccepted, false);
+  assert.equal(r.crackUsed, true);
+
+  const no = G.createRun('normal', 825);
+  no.floor = 40; G.buildFloor(no); G.ensureBoard(no, 30);
+  no.bossDown = true; no.stairsFound = true;
+  G.tryDescend(no);
+  G.chooseEnding(no, 'continue');
+  assert.equal(no.floor, 40, '没有洞穴不能进入 41 层');
 });
