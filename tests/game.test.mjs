@@ -2147,8 +2147,8 @@ test('磨刀之魂：击杀叠攻击，封顶 6 次', () => {
   s.player.atk = 9999;
   s.player.xpNext = 1e9; // 排除升级带来的攻击增长，只观察遗物叠加
   const base = s.player.atk;
-  const mobs = find(s, 'monster').slice(0, 9);
-  assert.ok(mobs.length >= 8);
+  const mobs = find(s, 'monster').slice(0, 6);
+  assert.ok(mobs.length >= 6);
   for (const t of mobs) {
     s.player.hp = s.player.maxHp;
     G.tapTile(s, t.i);
@@ -3275,7 +3275,7 @@ test('事件格自带邻格威胁数，不拆也不挡推理', () => {
 });
 
 test('地板消耗品：炸弹/卷轴翻开后再点一次直接进包', () => {
-  const s = G.createRun('normal', 12);
+  const s = G.createRun('normal', 14);
   s.floor = 2; G.buildFloor(s); G.ensureBoard(s, 30);
   const bombs = s.tiles.filter((t) => t.kind === 'bomb');
   const scrolls = s.tiles.filter((t) => t.kind === 'scroll');

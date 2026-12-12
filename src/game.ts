@@ -808,7 +808,7 @@ function planFloor(s: GameState, f: number, d: Difficulty) {
   // 63 格里要塞下整层内容：深层靠更狠的怪而不是更多怪施压，否则满盘都是威胁，数字就不再提供信息
   // 前 5 层是旗子最紧的时候：起手 4 只、每层 +0.85，深了才慢慢逼近 20 只上限。
   // 原来的 (6 + 1.3f) 到第 5 层就有 13 只，旗子完全跟不上。
-  const monsters = Math.round(Math.min(20, Math.max(4, (4 + f * 0.85) * d.threat)) * (boss ? 0.7 : 1)) + (s.doll ? 1 : 0);
+  const monsters = Math.round(Math.min(12, Math.max(4, (4 + f * 0.5) * d.threat)) * (boss ? 0.7 : 1)) + (s.doll ? 1 : 0);
   const traps = Math.min(6, Math.max(1, Math.round((1 + f * 0.35) * d.threat)));
   const extraChests = hasRelic(s, 'treasureBell') ? RELIC_BELL_CHEST : 0;
   // 宝箱只装「值得开」的东西（永久属性 / 大额金币 / 小概率遗物），数量减半。
