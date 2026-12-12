@@ -63,7 +63,7 @@ export const POISON_TURNS = 10;
 export const DEFBREAK_TURNS = 5;
 export const FOCUS_TURNS = 5;
 export const SOLVE_DEF_CUT = 1;        // 识破基础收益：本层全体怪物防御 −1
-export const SOLVE_FLAG_GOLD = 2;      // 每面插对的旗换 4 金币
+export const SOLVE_FLAG_GOLD = 1;      // 每面插对的旗换 4 金币
 export const SOLVE_PERFECT_XP = 3;    // 剩余威胁全部插旗（完美识破）的额外经验
 export const RELIC_SIEGE_CAP = 2;      // 破阵：旗帜换防御削减的上限
 export const RELIC_MORALE_CAP = 2;     // 夺气：旗帜换攻击削减的上限
@@ -114,7 +114,8 @@ export const SHOP_PRICE_STEP = 0.06;
 export const SHOP_PRICE_FULL_FLOOR = 11;
 export function shopDepthMult(f: number): number {
   const depth = Math.max(1, Math.floor(Number(f) || 1));
-  return Math.min(1, SHOP_PRICE_FLOOR1 + SHOP_PRICE_STEP * (depth - 1));
+  // 价格随深度一路上涨，不再 11 层后封顶：后期金币不会把商店买空
+  return Math.min(2.5, SHOP_PRICE_FLOOR1 + SHOP_PRICE_STEP * (depth - 1));
 }
 // 基准单价（第 SHOP_PRICE_FULL_FLOOR 层及以后的实际价格）。
 export const SHOP_PARAMS = { elixir: { hp: SHOP_ELIXIR_HP }, bomb: { dmg: BOMB_DAMAGE } };

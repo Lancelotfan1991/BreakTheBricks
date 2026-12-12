@@ -449,7 +449,7 @@ test('商店定价：价格随深度上浮，同一层内不变，第 11 层起�
   // 深度系数：第 1 层是基准价的四成，每层 +6%，第 11 层起为基准价
   assert.equal(G.shopDepthMult(1), 0.4);
   assert.equal(G.shopDepthMult(11), 1);
-  assert.equal(G.shopDepthMult(30), 1, '深层不应继续涨价');
+  assert.ok(Math.abs(G.shopDepthMult(30) - 2.14) < 0.01, 'depth keeps raising price');
   for (let f = 1; f < 11; f++) assert.ok(G.shopDepthMult(f) <= G.shopDepthMult(f + 1), `第 ${f} 层系数不应下降`);
 
   const s = G.createRun('normal', 3);

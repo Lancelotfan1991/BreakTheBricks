@@ -21,5 +21,5 @@ export const BAL = {
   potionPct: 0.3, prayPct: 0.45, descendPct: 0.05,
   trapBase: 2, trapF: 0,
   bloodCost: 3, bloodAtk: 1,
-  shopWhet: 1, mobGold: 1, mobGoldF: 0.4, chestGold: 3, chestGoldF: 1,
+  shopWhet: 1, mobGold: 1, mobGoldF: 0.15, chestGold: 2, chestGoldF: 0.5,
 };
