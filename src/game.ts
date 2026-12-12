@@ -273,7 +273,6 @@ export function spinWheel(s: GameState, i: number) {
   const t = s.tiles[i];
   if (!t || t.kind !== 'wheel' || t.used) return out;
   t.used = true;
-  t.kind = 'empty';
   s.wheelUsed = true;
   s.pendingWheel = -1;
   const total = WHEEL_OUTCOMES.reduce((a, o) => a + o.weight, 0);
@@ -495,7 +494,6 @@ export function remainsSearch(s: GameState, i: number) {
   const drop = rollRemains(s, kind);
   maybeKeyHandle(s, out, kind as RemainsKind);
   t.used = true;
-  t.kind = 'empty';
   s.pendingEvent = -1;
   let loot = null;
   if (drop.id === 'gold') {
@@ -649,6 +647,8 @@ export function createRun(difficulty: string = 'normal', seed: number = Date.now
     eventSchedule: [],
     stats: { kills: 0, revealed: 0, goldEarned: 0, damage: 0, turns: 0, chests: 0, chestRelics: 0, brawler: { hp: 0, atk: 0, def: 0, heal: 0 } },
     log: [],
+  history: [],
+  trace: [],
     logId: 0,
   };
   s.eventSchedule = planEvents(s);
@@ -1112,6 +1112,11 @@ function say(s: GameState, key: string, params?: unknown, tone: Tone = 'info') {
   if (typeof params === 'string') { tone = params as Tone; params = null; }
   s.log.push({ id: ++s.logId, k: key, p: params as Record<string, unknown> | null, tone });
   if (s.log.length > 40) s.log.shift();
+  // 完整历史：给“本局日志落盘”用，不走 UI
+  const st = s as unknown as { history?: { f: number; t: number; k: string; p: Record<string, unknown> | null }[] };
+  if (!st.history) st.history = [];
+  st.history.push({ f: s.floor, t: s.stats.turns, k: key, p: params as Record<string, unknown> | null });
+  if (st.history.length > 2000) st.history.shift();
 }
 const ev = (list: GameEvent[], type: string, data: Record<string, unknown> = {}): GameEvent[] => { list.push({ type, ...data }); return list; };
 
@@ -1306,12 +1311,15 @@ function shopMult(s: GameState, id: string) {
     * (hasRelic(s, 'greedyHeart') ? GREEDY_HEART_SHOP : 1)
     * (id === 'bomb' && hasRelic(s, 'torch') ? RELIC_TORCH_SHOP : 1);
 }
+// 越买越贵：攻击/防御/生命这类成长件，靠价格而不是硬上限来约束
+const SHOP_GROWTH: Record<string, number> = { whet: 1.8, plate: 2.2, elixir: 1.5, shield: 1.3 };
 export function shopPrice(s: GameState, id: string) {
   const item = SHOP.find((x) => x.id === id) as ShopItem | undefined;
   if (!item) return 0;
+  const grow = Math.pow(SHOP_GROWTH[id] || 1, (s && s.bought && s.bought[id]) || 0);
   // 折扣可能带出小数，统一取整到 5，避免 23、54 这类零碎价格
   const mult = shopDepthMult(s ? s.floor : 1) * shopMult(s, id);
-  return Math.max(5, Math.round(item.base * mult / 5) * 5);
+  return Math.max(5, Math.round(item.base * mult * grow / 5) * 5);
 }
 export function relicPrice(s: GameState, rarity: Rarity) {
   const mult = shopDepthMult(s ? s.floor : 1) * shopMult(s, 'relic');
@@ -1424,6 +1432,7 @@ export function rerollLevel(s: GameState) {
   const cost = levelRerollCost(s);
   if (s.player.gold < cost) { say(s, 'log.no.gold', 'warn'); return ev(out, 'deny'); }
   s.player.gold -= cost;
+  traceGold(s, -cost);
   syncRelicMods(s);
   s.levelReroll = (s.levelReroll || 0) + 1;
   const prev = s.levelChoices.map(levelChoiceStat);
@@ -1485,9 +1494,18 @@ function heal(s: GameState, amount: number, out: GameEvent[]) {
   return real;
 }
 
+// 金币流水：只记“变化”，用来复盘经济为什么膨胀
+function traceGold(s: GameState, d: number) {
+  const st = s as unknown as { trace?: { f: number; t: number; d: number; g: number }[] };
+  if (!st.trace) st.trace = [];
+  st.trace.push({ f: s.floor, t: s.stats.turns, d, g: s.player.gold });
+  if (st.trace.length > 5000) st.trace.shift();
+}
+
 function addGold(s: GameState, amount: number, out: GameEvent[]) {
   const real = Math.round(amount * (hasRelic(s, 'mint') ? 1.5 : 1));
   s.player.gold += real;
+  traceGold(s, real);
   s.stats.goldEarned += real;
   syncRelicMods(s);
   ev(out, 'gold', { amount: real });
@@ -2459,11 +2477,10 @@ export function buy(s: GameState, id: string) {
   if (!item) return out;
   if (id === 'pouch' && flagBonusLeft(s) <= 0) { say(s, 'log.flag.cap', { n: FLAG_BONUS_CAP }, 'warn'); ev(out, 'deny'); return out; }
   // 永久属性限量：小数值下无上限刷"攻击 +1"会直接把面板刷穿
-  const SHOP_LIMIT = { whet: 3, plate: 2, elixir: 4 };
-  if (SHOP_LIMIT[id as keyof typeof SHOP_LIMIT] && (s.bought[id] || 0) >= SHOP_LIMIT[id as keyof typeof SHOP_LIMIT]) { say(s, 'log.no.stock', 'warn'); ev(out, 'deny'); return out; }
   const price = shopPrice(s, id);
   if (s.player.gold < price) { say(s, 'log.no.gold', 'warn'); ev(out, 'deny'); return out; }
   s.player.gold -= price;
+  traceGold(s, -price);
   s.bought[id] = (s.bought[id] || 0) + 1;
   syncRelicMods(s);
   const p = s.player;
@@ -2558,6 +2575,7 @@ function buyRelicOffer(s: GameState, t: Tile, out: GameEvent[], rid: string) {
   }
   t.deny = 0;
   s.player.gold -= price;
+  traceGold(s, -price);
   s.bought.relic = (s.bought.relic || 0) + 1;
   t.relicOffer! = offers.filter((x) => x !== rid);
   t.stock!.relic = t.relicOffer!.length;
@@ -2891,6 +2909,7 @@ export function rerollRelics(s: GameState) {
   const cost = relicRerollCost(s);
   if (s.player.gold < cost) { say(s, 'log.no.gold', 'warn'); return ev(out, 'deny'); }
   s.player.gold -= cost;
+  traceGold(s, -cost);
   syncRelicMods(s);
   s.relicReroll = (s.relicReroll || 0) + 1;
   const prev = s.relicChoices;
@@ -2937,7 +2956,11 @@ function grantRelic(s: GameState, id: string, out: GameEvent[]): GameEvent[] {
 }
 
 // ---------- persistence ----------
-export function serialize(s: GameState) { return JSON.stringify(s); }
+export function serialize(s: GameState) {
+  // history / trace 只是本局诊断数据（金币流水、完整日志），不进存档
+  const { history, trace, ...rest } = s as GameState & { history?: unknown; trace?: unknown };
+  return JSON.stringify(rest);
+}
 export function deserialize(text: string) {
   try {
     const s = JSON.parse(text);

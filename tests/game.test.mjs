@@ -2083,7 +2083,7 @@ test('补给遗物：铁胃 / 铸币印 / 深口袋 / 神恩', () => {
   assert.equal(G.shopPrice(d, 'whet'), discounted);
   d.player.gold = 999;
   G.buy(d, 'whet');
-  assert.equal(G.shopPrice(d, 'whet'), discounted, '固定价，买后仍打折且不涨价');
+  assert.ok(G.shopPrice(d, 'whet') > discounted, 'buying raises price');
 
   const e = fresh('normal', 98);
   atFloor(e, 3);

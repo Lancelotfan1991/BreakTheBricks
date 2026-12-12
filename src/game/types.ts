@@ -111,6 +111,8 @@ export interface GameState {
   pendingWheel: number; pendingSacrifice: number; pendingHut: number;
   wheelUsed: boolean; sacrificeUsed: boolean; hutUsed: boolean; shopRobbed: boolean; doll: boolean;
   box: BoxState; eventSchedule: EventScheduleEntry[]; stats: Stats; log: LogEntry[]; logId: number;
+  trace?: { f: number; t: number; d: number; g: number }[];
+  history?: { f: number; t: number; k: string; p: Record<string, unknown> | null }[];
   plan?: FloorPlan;
 }
 export interface ShopItem { id: ShopItemId; icon: string; base: number }
