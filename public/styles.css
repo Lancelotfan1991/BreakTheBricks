@@ -477,7 +477,7 @@ body.boss-floor .vignette{background:radial-gradient(115% 85% at 50% 42%,transpa
 .tile-sum .ic{width:100%;height:100%}
 /* 墓园复活：整格覆一层冷绿，右下角小骷髅标出「还有一管血」 */
 .tile-revive{box-shadow:inset 0 0 14px rgba(143,214,184,.22),0 0 12px -5px rgba(143,214,184,.7)}
-.tile-revive-badge{position:absolute;left:1px;bottom:1px;width:calc(var(--tile)*.26);height:calc(var(--tile)*.26);color:#8fd6b8;opacity:.9}
+.tile-revive-badge{position:absolute;left:50%;bottom:1px;transform:translateX(-50%);width:calc(var(--tile)*.26);height:calc(var(--tile)*.26);color:#8fd6b8;opacity:.9}
 .tile-revive-badge .ic{width:100%;height:100%}
 .board-wrap[data-theme="inferno"] .board-frame{border-color:rgba(255,140,40,.32);box-shadow:0 0 26px -10px rgba(255,110,30,.75)}
 .board-wrap[data-theme="totem"] .board-frame{border-color:rgba(201,163,255,.32);box-shadow:0 0 26px -10px rgba(201,163,255,.65)}
@@ -504,14 +504,19 @@ body.boss-floor .vignette{background:radial-gradient(115% 85% at 50% 42%,transpa
 .tile .tile-stats .ic{width:calc(var(--tile)*.15);height:calc(var(--tile)*.15);flex:none}
 .tile-mob>.ic,.tile-elite>.ic,.tile-boss>.ic{position:absolute;top:calc(var(--tile)*.02);left:50%;
   width:calc(var(--tile)*.56);height:calc(var(--tile)*.56);transform:translateX(-50%);opacity:.72}
-.ts-hp{color:#ff9aab}.ts-hp .ic{color:var(--blood)}
-.ts-atk{color:#ffc46b}.ts-atk .ic{color:var(--amber)}
-.ts-def{color:#93dcff}.ts-def .ic{color:var(--cyan)}
-.tile-crown{position:absolute;top:1px;right:1px;width:calc(var(--tile)*.28);height:calc(var(--tile)*.28);color:var(--gold);
+.ts-hp,.ts-atk,.ts-def{position:absolute;display:flex;align-items:center;gap:calc(var(--tile)*.02);
+  font-size:calc(var(--tile)*.17);line-height:1;padding:0 calc(var(--tile)*.03);border-radius:calc(var(--tile)*.05);
+  background:rgba(10,6,16,.62);color:#fff;z-index:3}
+.ts-hp{top:1px;right:1px;color:#ffb3c0}
+.ts-atk{bottom:1px;left:1px;color:#ffd08a}
+.ts-def{bottom:1px;right:1px;color:#a9e3ff}
+.ts-hp .ic,.ts-atk .ic,.ts-def .ic{width:calc(var(--tile)*.14);height:calc(var(--tile)*.14);flex:none}
+.ts-hp b,.ts-atk b,.ts-def b{font-weight:800}
+.tile-crown{position:absolute;top:1px;left:50%;transform:translateX(-50%);width:calc(var(--tile)*.28);height:calc(var(--tile)*.28);color:var(--gold);
   filter:drop-shadow(0 0 3px rgba(255,213,74,.9))}
 .tile-crown .ic{width:100%;height:100%}
 /* 已现身但还没交手的怪：红色感叹号，提醒「点它会开战」 */
-.tile-alert{position:absolute;top:0;right:0;width:calc(var(--tile)*.3);height:calc(var(--tile)*.3);
+.tile-alert{position:absolute;top:0;left:0;width:calc(var(--tile)*.3);height:calc(var(--tile)*.3);
   display:grid;place-items:center;font-size:calc(var(--tile)*.22);font-weight:900;line-height:1;color:#fff;
   background:#ff3b5c;border-radius:0 0 0 40%;box-shadow:0 0 6px rgba(255,59,92,.75)}
 /* 卷轴打上的「这里有威胁」记号：不是旗子，是红色感叹号 */
@@ -1137,3 +1142,17 @@ body.boss-floor .vignette{background:radial-gradient(115% 85% at 50% 42%,transpa
 .result.ending-perfect .result-ic{color:#ff6f8f}
 .result.ending-deep .result-ic{color:#c9a3ff}
 .result.ending-normal .result-ic{color:#ffd54a}
+
+/* ── 怪物格：图标居中 + 统一角标 ── */
+.tile .tile-art{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none}
+.tile .tile-art svg{width:56%;height:56%}
+.tile .ts-hp,.tile .ts-atk,.tile .ts-def,.tile .tile-alert{
+  position:absolute;display:flex;align-items:center;justify-content:center;gap:1px;
+  height:calc(var(--tile)*.22);min-width:calc(var(--tile)*.22);padding:0 calc(var(--tile)*.03);
+  border-radius:calc(var(--tile)*.05);background:rgba(8,4,12,.74);
+  font-size:calc(var(--tile)*.145);line-height:1;font-weight:800;font-style:normal;z-index:3}
+.tile .ts-hp{top:1px;right:1px;color:#ffb3c0}
+.tile .ts-atk{bottom:1px;left:1px;color:#ffd08a}
+.tile .ts-def{bottom:1px;right:1px;color:#a9e3ff}
+.tile .tile-alert{top:1px;left:1px;color:#ff5c72;font-size:calc(var(--tile)*.16);width:calc(var(--tile)*.22)}
+.tile .ts-hp .ic,.tile .ts-atk .ic,.tile .ts-def .ic{width:calc(var(--tile)*.13);height:calc(var(--tile)*.13);flex:none}

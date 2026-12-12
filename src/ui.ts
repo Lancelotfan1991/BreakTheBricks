@@ -213,11 +213,11 @@ function tileView(t: Tile): TileView {
     if (t.summoned) cls += ' tile-summoned';
     if (m.reviveHp && !m.revived) cls += ' tile-revive';
     // 裸数字会被误读成邻雷数，三项属性各带图标；攻/防为 0 的怪省略该格，省出横向空间
-    inner = svg(m.icon) + '<span class="tile-stats">'
-      + `<i class="ts-hp">${svg('heart')}<b>${m.hp}</b></i>`
-      + `<span class="ts-row">${m.atk ? `<i class="ts-atk">${svg('sword')}<b>${m.atk}</b></i>` : ''}`
-      + (m.def ? `<i class="ts-def">${svg('shield')}<b>${m.def}</b></i>` : '')
-      + '</span></span>';
+    // 图标居中；三围各占一角，尺寸统一：血右上、攻左下、防右下（0 也显示）
+    inner = `<span class="tile-art">${svg(m.icon)}</span>`
+      + `<span class="ts-hp">${svg('heart')}<b>${m.hp}</b></span>`
+      + `<span class="ts-atk">${svg('sword')}<b>${m.atk}</b></span>`
+      + `<span class="ts-def">${svg('shield')}<b>${m.def}</b></span>`;
     // 召唤出来的精锐不掉钥匙：角标改成法术纹，避免玩家误以为它是钥匙守卫
     if (t.summoned) inner += `<span class="tile-summon">${svg('sparkle')}</span>`;
     else if (t.kind !== 'monster') inner += `<span class="tile-crown">${svg(t.kind === 'boss' || t.kind === 'mini' ? 'crown' : 'key')}</span>`;
@@ -262,14 +262,14 @@ function tileView(t: Tile): TileView {
     if (t.kind === 'library') { cls += ' tile-event tile-library tile-pick'; n = t.n; inner = svg('book') + iconNum(n); return { cls, inner, n, label }; }
     if (t.kind === 'crack') { cls += ' tile-event tile-crack tile-pick'; n = t.n; inner = svg('sparkle') + iconNum(n); return { cls, inner, n, label }; }
   }
-  if (t.kind === 'wheel' && t.used) { cls += ' tile-event tile-wheel tile-used'; inner = svg('wheel'); n = t.n; return { cls, inner, n, label }; }
+  if (t.kind === 'wheel' && t.used) { cls += ' tile-event tile-wheel tile-used'; n = t.n; inner = iconNum(n); return { cls, inner, n, label }; }
   if (t.kind === 'sacrifice' && t.used) { cls += ' tile-event tile-box tile-used'; inner = svg('box'); n = t.n; return { cls, inner, n, label }; }
   if (t.kind === 'hut' && t.used) { cls += ' tile-event tile-hut tile-used'; inner = svg('house'); n = t.n; return { cls, inner, n, label }; }
   if (t.kind === 'library' && t.used) { cls += ' tile-event tile-library tile-used'; inner = svg('book'); n = t.n; return { cls, inner, n, label }; }
   if (t.kind === 'crack' && t.used) { cls += ' tile-event tile-crack tile-used'; inner = svg('sparkle'); n = t.n; return { cls, inner, n, label }; }
-  if (t.kind === 'corpse' && t.used) { cls += ' tile-event tile-corpse tile-used'; inner = svg('skull'); n = t.n; return { cls, inner, n, label }; }
-  if (t.kind === 'bones' && t.used) { cls += ' tile-event tile-bones tile-used'; inner = svg('fang'); n = t.n; return { cls, inner, n, label }; }
-  if (t.kind === 'tomb' && t.used) { cls += ' tile-event tile-tomb tile-used'; inner = svg('tomb'); n = t.n; return { cls, inner, n, label }; }
+  if (t.kind === 'corpse' && t.used) { cls += ' tile-event tile-corpse tile-used'; n = t.n; inner = iconNum(n); return { cls, inner, n, label }; }
+  if (t.kind === 'bones' && t.used) { cls += ' tile-event tile-bones tile-used'; n = t.n; inner = iconNum(n); return { cls, inner, n, label }; }
+  if (t.kind === 'tomb' && t.used) { cls += ' tile-event tile-tomb tile-used'; n = t.n; inner = iconNum(n); return { cls, inner, n, label }; }
   // 占用失效后必须和空地一样给出邻雷数，否则这些格子会成为推断雷位的信息黑洞
   n = t.n;
   cls += t.kind === 'empty' ? (n ? '' : ' tile-empty') : ' tile-dead';
@@ -695,7 +695,7 @@ function openBonus() {
     </div>
     ${talentRow}
     ${rows || (t ? '' : `<p class="log-empty">${tr('ui.bonus.empty')}</p>`)}
-    <div class="sheet-actions"><button class="btn btn-primary btn-lg" data-sheet="close">${tr('ui.btn.close')}</button></div>`);
+<div class="sheet-actions"><button class="btn btn-primary btn-lg" data-sheet="close">${tr('ui.btn.close')}</button></div>`);
 }
 
 // 长按已翻开的怪物 / 图腾：把数值和机制摊开讲清楚（尤其是图腾）
@@ -758,6 +758,37 @@ function openDescendConfirm(i: number, left: { items: number; mobs: number; tota
     </div>`);
 }
 
+let lastSaved = '';
+function saveRunLog() {
+  const S = state;
+  if (!S) return;
+  const st = S as unknown as {
+    trace?: { f: number; t: number; d: number; g: number }[];
+    history?: { f: number; t: number; k: string; p: Record<string, unknown> | null }[];
+  };
+  const lines: string[] = [];
+  lines.push(tr('ui.log.txt.title'));
+  lines.push(tr('ui.log.txt.meta', { difficulty: S.difficulty, seed: S.seed, floor: S.floor, gold: S.player.gold, lv: S.player.lv }));
+  lines.push(tr('ui.log.txt.time', { time: new Date().toISOString() }));
+  lines.push('');
+  lines.push(tr('ui.log.txt.gold'));
+  for (const x of st.trace || []) lines.push(`[F${x.f} T${x.t}] ${x.d >= 0 ? '+' : ''}${x.d} -> ${x.g}`);
+  lines.push('');
+  lines.push(tr('ui.log.txt.events'));
+  for (const e of st.history || []) lines.push(`[F${e.f} T${e.t}] ${tr(e.k, e.p ?? undefined)}`);
+  const name = `run-${S.seed}-${S.difficulty}-${S.status}`;
+  fetch('/log', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, text: lines.join('\n') }) }).catch(() => {});
+}
+
+function maybeSaveLog() {
+  const S = state;
+  if (!S) return;
+  const sig = `${S.floor}:${S.status}:${Math.floor(S.stats.turns / 20)}`;
+  if (sig === lastSaved) return;
+  lastSaved = sig;
+  saveRunLog();
+}
+
 function openLog() {
   const S = state;
   if (!S) return;
@@ -769,7 +800,7 @@ function openLog() {
       <button class="icon-btn sheet-close" data-sheet="close" aria-label="${tr('ui.btn.close')}">${svg('close')}</button>
     </div>
     <div class="log-list">${rows || `<p class="log-empty">${tr('ui.log.empty')}</p>`}</div>
-    <div class="sheet-actions"><button class="btn btn-primary btn-lg" data-sheet="close">${tr('ui.btn.close')}</button></div>`);
+<div class="sheet-actions"><button class="btn btn-primary btn-lg" data-sheet="close">${tr('ui.btn.close')}</button></div>`);
 }
 
 function openCodex() {
@@ -1122,6 +1153,7 @@ function presentAction(events: GameEvent[]): boolean {
 
 function apply(events: GameEvent[], opts: { keepSheet?: boolean } = {}) {
   const S = state!;
+  maybeSaveLog();
   if (!presentAction(events)) return;
   if (events.some((e) => e.type === 'descend' || e.type === 'doorUse')) return descendSequence();
   const sv = events.find((e) => e.type === 'solved') as FxEvent | undefined;
