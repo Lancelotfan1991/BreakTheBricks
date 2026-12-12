@@ -1,8 +1,9 @@
 import { createServer } from 'node:http';
-import { readFile, stat } from 'node:fs/promises';
+import { readFile, stat, mkdir, writeFile } from 'node:fs/promises';
 import { join, normalize, extname } from 'node:path';
 
 const ROOT = join(import.meta.dirname, '..', 'public');
+const LOGS = join(import.meta.dirname, '..', 'logs');
 const PORT = Number(process.env.PORT || 5173);
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
@@ -13,6 +14,17 @@ const MIME = {
 createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://localhost');
+    // 本局日志落盘：POST /log  { name, text }
+    if (req.method === 'POST' && url.pathname === '/log') {
+      const chunks = [];
+      for await (const c of req) chunks.push(c);
+      const data = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      const name = String(data.name || 'run').replace(/[^\w.-]/g, '_').slice(0, 80);
+      await mkdir(LOGS, { recursive: true });
+      await writeFile(join(LOGS, name + '.txt'), String(data.text || ''), 'utf8');
+      res.writeHead(200, { 'Content-Type': 'application/json' }).end('{"ok":true}');
+      return;
+    }
     let rel = decodeURIComponent(url.pathname);
     if (rel.endsWith('/')) rel += 'index.html';
     const file = join(ROOT, normalize(rel).replace(/^(\.\.[/\\])+/, ''));
