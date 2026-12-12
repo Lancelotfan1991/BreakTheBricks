@@ -808,7 +808,7 @@ function planFloor(s: GameState, f: number, d: Difficulty) {
   // 63 格里要塞下整层内容：深层靠更狠的怪而不是更多怪施压，否则满盘都是威胁，数字就不再提供信息
   // 前 5 层是旗子最紧的时候：起手 4 只、每层 +0.85，深了才慢慢逼近 20 只上限。
   // 原来的 (6 + 1.3f) 到第 5 层就有 13 只，旗子完全跟不上。
-  const monsters = Math.round(Math.min(12, Math.max(4, (4 + f * 0.5) * d.threat)) * (boss ? 0.7 : 1)) + (s.doll ? 1 : 0);
+  const monsters = Math.round(Math.min(7, Math.max(3, (3 + f * 0.25) * d.threat)) * (boss ? 0.7 : 1)) + (s.doll ? 1 : 0);
   const traps = Math.min(6, Math.max(1, Math.round((1 + f * 0.35) * d.threat)));
   const extraChests = hasRelic(s, 'treasureBell') ? RELIC_BELL_CHEST : 0;
   // 宝箱只装「值得开」的东西（永久属性 / 大额金币 / 小概率遗物），数量减半。
@@ -1790,18 +1790,29 @@ function openTile(s: GameState, i: number, out: GameEvent[], opts: OpenOpts = {}
   if (!opts.noFlood && hiddenThreatCount(s, i) === 0) flood(s, i, out, opts);
 }
 
+const FLOOD_CAP = 16; // 一次点击最多翻开 10 格，怪少时也保留棋盘
+let flooding = false;
 function flood(s: GameState, start: number, out: GameEvent[], opts: { force?: boolean; silent?: boolean; safe?: boolean; noFlood?: boolean }) {
-  const stack = [start];
-  while (stack.length) {
-    const cur = stack.pop()!;
-    for (const j of neighbors(cur)) {
-      const t = s.tiles[j];
-      if (t.revealed || t.flagged) continue;
-      if (isThreat(t) || t.kind === 'wall') continue;
-      openTile(s, j, out, { ...opts, silent: true });
-      if (s.status !== 'playing') return;
-      if (t.kind === 'empty' && hiddenThreatCount(s, j) === 0) stack.push(j);
+  if (flooding) return;
+  flooding = true;
+  try {
+    const stack = [start];
+    let opened = 0;
+    while (stack.length && opened < FLOOD_CAP) {
+      const cur = stack.pop()!;
+      for (const j of neighbors(cur)) {
+        const t = s.tiles[j];
+        if (t.revealed || t.flagged) continue;
+        if (isThreat(t) || t.kind === 'wall') continue;
+        openTile(s, j, out, { ...opts, silent: true });
+        opened++;
+        if (s.status !== 'playing') return;
+        if (opened >= FLOOD_CAP) return;
+        if (t.kind === 'empty' && hiddenThreatCount(s, j) === 0) stack.push(j);
+      }
     }
+  } finally {
+    flooding = false;
   }
 }
 
