@@ -262,17 +262,16 @@ function tileView(t: Tile): TileView {
     if (t.kind === 'library') { cls += ' tile-event tile-library tile-pick'; n = t.n; inner = svg('book') + iconNum(n); return { cls, inner, n, label }; }
     if (t.kind === 'crack') { cls += ' tile-event tile-crack tile-pick'; n = t.n; inner = svg('sparkle') + iconNum(n); return { cls, inner, n, label }; }
   }
-  if (t.kind === 'wheel' && t.used) { cls += ' tile-event tile-wheel tile-used'; n = t.n; inner = iconNum(n); return { cls, inner, n, label }; }
   if (t.kind === 'sacrifice' && t.used) { cls += ' tile-event tile-box tile-used'; inner = svg('box'); n = t.n; return { cls, inner, n, label }; }
   if (t.kind === 'hut' && t.used) { cls += ' tile-event tile-hut tile-used'; inner = svg('house'); n = t.n; return { cls, inner, n, label }; }
   if (t.kind === 'library' && t.used) { cls += ' tile-event tile-library tile-used'; inner = svg('book'); n = t.n; return { cls, inner, n, label }; }
   if (t.kind === 'crack' && t.used) { cls += ' tile-event tile-crack tile-used'; inner = svg('sparkle'); n = t.n; return { cls, inner, n, label }; }
-  if (t.kind === 'corpse' && t.used) { cls += ' tile-event tile-corpse tile-used'; n = t.n; inner = iconNum(n); return { cls, inner, n, label }; }
-  if (t.kind === 'bones' && t.used) { cls += ' tile-event tile-bones tile-used'; n = t.n; inner = iconNum(n); return { cls, inner, n, label }; }
-  if (t.kind === 'tomb' && t.used) { cls += ' tile-event tile-tomb tile-used'; n = t.n; inner = iconNum(n); return { cls, inner, n, label }; }
   // 占用失效后必须和空地一样给出邻雷数，否则这些格子会成为推断雷位的信息黑洞
   n = t.n;
-  cls += t.kind === 'empty' ? (n ? '' : ' tile-empty') : ' tile-dead';
+  // 搜空的事件格与空地表现一致：同样的数字、同样的底色
+  const looksEmpty = t.kind === 'empty'
+    || ((t.kind === 'corpse' || t.kind === 'bones' || t.kind === 'tomb' || t.kind === 'wheel') && t.used);
+  cls += looksEmpty ? (n ? '' : ' tile-empty') : ' tile-dead';
   // 数字只统计未探明的威胁，翻开怪物后会减小；减到 0 时留一个暗 0，
   // 否则空白格会被当成「这里没给信息」，玩家以为数字丢了。
   // 但整层解完后满屏暗 0 只是噪声：这时不再画数字。
