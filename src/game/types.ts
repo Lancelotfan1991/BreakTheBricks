@@ -76,7 +76,9 @@ export interface Mob {
   cut?: { def: number; atk: number }; shopkeeper?: boolean;
 }
 export interface Totem { charges?: number; dmg?: number; atk?: number; def?: number }
+export type BossNodeKind = 'furnace' | 'rift' | 'riftHeat' | 'riftTotem' | 'riftGrave' | 'outerSeal' | 'innerSeal';
 export interface Tile {
+  bossNode?: BossNodeKind; bossNodeFlared?: boolean;
   i: number; kind: string; revealed: boolean; flagged: boolean; n: number; remainsLoot?: unknown;
   mob: Mob | null; used: boolean; chest: { type: string } | null; relicDrop: boolean; fire: boolean;
   totem?: Totem; stock?: Record<string, number>; relicOffer?: string[]; robbery?: boolean; deny?: number;

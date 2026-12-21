@@ -3,7 +3,7 @@
 // 本文件保留状态机、结算与对外 API。新增怪物/事件/遗物优先改 content/*。
 // 文案一律走 i18n：本文件只产出 key 与参数，不产出任何面向玩家的字串。
 import { t as tr, ref } from './i18n.js';
-import type { Region, ShopKind, ShopItemId, RemainsKind, Rarity, EventKind, Mode, Stats, Race, EndingId, LogEntry, AltarOption, LevelStat, GameState, GameEvent, Tile, Mob, RelicDef, Difficulty, ShopItem, Tone, EventScheduleEntry, OpenOpts, KillOpts, ForecastResult } from './game/types.js';
+import type { Region, ShopKind, ShopItemId, RemainsKind, Rarity, EventKind, Mode, Stats, Race, EndingId, LogEntry, AltarOption, LevelStat, GameState, GameEvent, Tile, Mob, RelicDef, Difficulty, ShopItem, Tone, EventScheduleEntry, OpenOpts, KillOpts, ForecastResult, BossNodeKind } from './game/types.js';
 
 import * as ContentMonsters from './game/content/monsters.js';
 import * as ContentRelics from './game/content/relics.js';
@@ -19,10 +19,10 @@ const { ROSTERS, ELITES, MINIS, BOSSES, SPECIAL_BOSSES, MOB_SKILLS, HEART, RACES
 const { RELICS } = ContentRelics;
 const { SHOP_KINDS, REMAINS_KINDS, EVENT_KINDS, EVENT_ITEMS, WHEEL_OUTCOMES, BOX_STAGES, BOX_BREAK_ATK, EVENT_STOCK, REMAINS_PLAYER_KEY, REMAINS_LOOT, SHOP, RELIC_PRICE, EVENT_ROLL } = ContentEvents;
 const { LOG_FROM, LOG_CHANCE, logZoneOf, LOG_PAGES, logPagesOf } = ContentLogs;
-const { LEVEL_DRAW_COUNT, LEVEL_REROLL_BASE, LEVEL_REROLL_STEP, LEVEL_STATS, LEVEL_WEIGHT, levelStat, levelChoiceStat, levelChoiceRarity, levelChoiceAmount, talentById, hasTalent } = ContentLevels;
+const { LEVEL_DRAW_COUNT, LEVEL_REROLL_BASE, LEVEL_REROLL_STEP, LEVEL_STATS, LEVEL_WEIGHT, levelStat, levelChoiceStat, levelChoiceRarity, levelChoiceAmount, talentById, hasTalent, GLADIATOR_SOLO_ATK, HEALER_POTION_HEAL, HEALER_POTION_MAXHP, BRAWLER_EVERY, BRAWLER_HP, BRAWLER_DEF, BRAWLER_ATK, BRAWLER_HEAL, CHEST_FIND_CHANCE } = ContentLevels;
 import * as Core from './game/core.js';
 export * from './game/core.js';
-const { DIFFICULTIES, BAL, SHOP_PARAMS, COLS, ROWS, SIZE, MAX_FLOOR, BOSS_EVERY, MINI_EVERY, SAVE_VERSION, isBossFloor, isFinalFloor, ENDING_IDS, ACTS, THEMED_ACTS, THEMES, actOf, zoneDepth, themeAt, themePairFor, START_FLAGS, SHOP_ELIXIR_HP, BOMB_DAMAGE, SHIELD_CAP, SHIELD_POTION_GAIN, RELIC_SHIELD_LANTERN, RELIC_SHIELD_CORE_BONUS, SANITY_MAX, SANITY_START, SANITY_VALOR, SANITY_PANIC, SANITY_DESPAIR, BURN_TURNS, BURN_DMG, POISON_TURNS, DEFBREAK_TURNS, FOCUS_TURNS, SOLVE_DEF_CUT, SOLVE_FLAG_GOLD, SOLVE_PERFECT_XP, RELIC_SIEGE_CAP, RELIC_MORALE_CAP, RELIC_MIND_XP, RELIC_MIND_DEF, RELIC_SURVEY_CAP, RELIC_VIGOR_STEP, RELIC_VIGOR_CAP, RELIC_RECOIL, STRATA_DEF, STRATA_HP, HAZARD_TICK, WALL_MIN_FLOOR, WALL_MIN, WALL_MAX, RULES, FIRE_BASE, FIRE_F, FIRE_CAP, INFERNO_FIRE_PATCHES, TOTEM_MAGIC_CHARGES, TOTEM_MAGIC_BASE, TOTEM_MAGIC_F, TOTEM_DEATH_ATK_STEP, TOTEM_DEATH_DEF_STEP, SUMMON_TOTEM_CHARGES, TOTEM_CYCLE, GRAVE_REVIVE_PCT, DOOR_BACK, shopDepthMult } = Core;
+const { DIFFICULTIES, BAL, SHOP_PARAMS, COLS, ROWS, SIZE, MAX_FLOOR, BOSS_EVERY, MINI_EVERY, SAVE_VERSION, isBossFloor, isFinalFloor, ENDING_IDS, ACTS, THEMED_ACTS, THEMES, actOf, zoneDepth, themeAt, themePairFor, START_FLAGS, SHOP_ELIXIR_HP, BOMB_DAMAGE, SHIELD_CAP, SHIELD_POTION_GAIN, RELIC_SHIELD_LANTERN, RELIC_SHIELD_CORE_BONUS, SANITY_MAX, SANITY_START, SANITY_DESPAIR, SANITY_DESPAIR_ATK_PENALTY, SANITY_DESPAIR_DEF_PENALTY, SANITY_BREAKDOWN_ATK_PENALTY, SANITY_BREAKDOWN_DEF_PENALTY, maxHpOf, sanityStateAt, BURN_TURNS, BURN_DMG, POISON_TURNS, DEFBREAK_TURNS, FOCUS_TURNS, SOLVE_DEF_CUT, SOLVE_FLAG_GOLD, SOLVE_PERFECT_XP, RELIC_SIEGE_CAP, RELIC_MORALE_CAP, RELIC_MIND_XP, RELIC_MIND_DEF, RELIC_SURVEY_CAP, RELIC_VIGOR_STEP, RELIC_VIGOR_CAP, RELIC_RECOIL, STRATA_DEF, STRATA_HP, HAZARD_TICK, WALL_MIN_FLOOR, WALL_MIN, WALL_MAX, RULES, FIRE_BASE, FIRE_F, FIRE_CAP, INFERNO_FIRE_PATCHES, TOTEM_MAGIC_CHARGES, TOTEM_MAGIC_BASE, TOTEM_MAGIC_F, TOTEM_DEATH_ATK_STEP, TOTEM_DEATH_DEF_STEP, SUMMON_TOTEM_CHARGES, TOTEM_CYCLE, GRAVE_REVIVE_PCT, DOOR_BACK, shopDepthMult } = Core;
 import * as M_rng from './game/rng.js';
 export * from './game/rng.js';
 const { rand, ri, pick, shuffle, hash32, doorFloorFor, wheelFloorFor, sacrificeFloorFor, libraryFloorFor, crackChanceFor, hutFloorFor, grantLogPage } = M_rng;
@@ -156,20 +156,7 @@ export const RELIC_POTION_FLAT = 3;     // 浓炼药液：每瓶药水额外回�
 //   · 每层型：金币 / 回血 / 经验 / 攻击 / 防御（下楼时结算，按层数累积）
 //   · 每击杀型：经验 / 金币 / 回血（击杀时结算）
 // `minRarity` 让特别强的项从更低的出现概率起步（目前只有每击杀经验）。
-export const HEALER_POTION_HEAL = 1;
-export const HEALER_POTION_MAXHP = 1;
-
-// 格斗家：每 5 杀随机长一项，四类等概率
-export const BRAWLER_EVERY = 8;
-export const BRAWLER_HP = 1;
-export const BRAWLER_DEF = 1;
-export const BRAWLER_ATK = 1;
-export const BRAWLER_HEAL = 1;
 export const BRAWLER_TYPES = ['hp', 'def', 'atk', 'heal'];
-
-// 探险家（宝藏猎人）：亲手翻空地时，每格有 5% 额外发现一只遗物宝箱（每层最多 1 只）。
-// 满程约 200 次翻格，按每层封顶算，期望约 +0.05×翻格数、且实际大多被 1 只/层钳住。
-export const CHEST_FIND_CHANCE = 0.03;
 
 // 越深越容易遇到高品质遗物。权重随层数连续漂移：
 // 第 1 层 60/30/10，第 30 层 30/45/30，中间平滑过渡。
@@ -249,7 +236,7 @@ function applyDoll(s: GameState, out: GameEvent[]) {
   p.atk = Math.max(1, p.atk - 1);
   p.def = Math.max(0, p.def - 1);
   p.maxHp = Math.max(1, p.maxHp - 2);
-  p.hp = Math.min(p.hp, p.maxHp);
+  p.hp = Math.min(p.hp, maxHpOf(p));
   syncRelicMods(s);
   loseSanity(s, 10, out);
 }
@@ -355,7 +342,6 @@ export function boxChoose(s: GameState, i: number, action: string) {
   hurt(s, st.cost, out, 'sacrifice');
   if (s.status !== 'playing') return out;
   loseSanity(s, 3, out);
-  if (s.status !== 'playing') return out;
   maybeKeyHandle(s, out, 'sacrifice');
   t.boxRelics = t.boxRelics || [];
   const rid = grantRandomRelic(s, st.rarity!, out, t.boxRelics);
@@ -387,7 +373,7 @@ export function libraryChoose(s: GameState, i: number, action: string) {
     s.sanityMax = Math.max(20, (s.sanityMax || SANITY_MAX) - 20);
     s.player.sanity = Math.min(s.player.sanity, s.sanityMax);
     s.player.maxHp = Math.max(1, s.player.maxHp - 2);
-    s.player.hp = Math.min(s.player.hp, s.player.maxHp);
+    s.player.hp = Math.min(s.player.hp, maxHpOf(s.player));
     syncRelicMods(s);
     say(s, 'log.library.read', { max: s.sanityMax }, 'bad');
     ev(out, 'library', { action, sanityMax: s.sanityMax });
@@ -440,7 +426,7 @@ export function hutEnter(s: GameState, i: number) {
   let sane = 0;
   let potion = 0;
   let magic = 0;
-  if (picks.includes('heal')) healed = heal(s, Math.ceil(p.maxHp * 0.5), out);
+  if (picks.includes('heal')) healed = heal(s, Math.ceil(maxHpOf(p) * 0.5), out);
   if (picks.includes('sanity')) { const before = p.sanity; gainSanity(s, 20, out); sane = p.sanity - before; }
   if (picks.includes('potion')) { p.potions++; potion = 1; }
   if (picks.includes('magic')) { p.magicPotions = (p.magicPotions || 0) + 1; magic = 1; }
@@ -536,12 +522,13 @@ export function remainsSearch(s: GameState, i: number) {
 export function atkOf(s: GameState) {
   const p = s.player;
   let atk = p.atk;
-  const sane = Number.isFinite(p.sanity) ? p.sanity : SANITY_START;
-  if (sane > SANITY_VALOR) atk += 1;
-  else if (sane < SANITY_PANIC) atk -= 1;
-  if (sane < SANITY_DESPAIR) atk -= 1;
+  const mind = sanityStateAt(p.sanity);
+  if (mind === 'valor') atk += 1;
+  else if (mind === 'panic') atk -= 1;
+  else if (mind === 'despair') atk -= SANITY_DESPAIR_ATK_PENALTY;
+  else if (mind === 'breakdown') atk -= SANITY_BREAKDOWN_ATK_PENALTY;
   if (p.focus > 0) atk += 1;
-  if (hasTalent(s, 'gladiator') && visibleMobs(s) === 1) atk += 2;
+  if (hasTalent(s, 'gladiator') && visibleMobs(s) === 1) atk += GLADIATOR_SOLO_ATK;
   // 城垛：护盾还在时攻击 +1，逼玩家在「留着挡伤害」和「用掉换输出」之间取舍
   if (hasRelic(s, 'bastion') && (p.shield || 0) > 0) atk += 1;
   return Math.max(1, atk);
@@ -883,7 +870,8 @@ function makeMob(s: GameState, f: number, d: Difficulty, type: string): Mob {
   }
   if (type === 'boss' && SPECIAL_BOSSES[f]) {
     const sp = SPECIAL_BOSSES[f];
-    return { id: sp.id, icon: sp.icon, race: sp.race, hp: sp.hp, maxHp: sp.hp, atk: sp.atk, def: sp.def, xp: sp.xp ?? 12, gold: sp.gold ?? 80, burn: 0, poison: 0, elite: false, boss: true, mini: false };
+    const skill = MOB_SKILLS[sp.id];
+    return { id: sp.id, icon: sp.icon, race: sp.race, hp: sp.hp, maxHp: sp.hp, atk: sp.atk, def: sp.def, xp: sp.xp ?? 12, gold: sp.gold ?? 80, burn: skill?.burn ?? 0, poison: skill?.poison ?? 0, elite: false, boss: true, mini: false };
   }
   if (type === 'boss' && isFinalFloor(f)) {
     const st = HEART.shell;
@@ -923,6 +911,23 @@ export function ensureBoard(s: GameState, safeIndex: number): void {
     t.revealed = true;
     bossTile = t;
     say(s, 'log.boss.spawn', { mob: ref('mob.' + t.mob!.id + '.name') }, 'bad');
+    const theme = themeAt(s, f);
+    let nodes: BossNodeKind[] = [];
+    if (f === 40) nodes = ['outerSeal', 'innerSeal'];
+    else if (f === 30) nodes = [theme === 'inferno' ? 'riftHeat' : theme === 'totem' ? 'riftTotem' : theme === 'grave' ? 'riftGrave' : 'rift'];
+    else if (f === 20 && theme === 'inferno') nodes = ['furnace'];
+    for (const kind of nodes) {
+      const node = s.tiles[take(j => neighbors(i).includes(j))];
+      node.kind = 'bossNode'; node.bossNode = kind; node.revealed = true;
+    }
+    if (nodes.length) say(s, 'log.boss.node.setup.' + nodes[0], 'warn');
+    else if (f === 20 && theme === 'totem') say(s, 'log.boss.node.totemAdvice', 'warn');
+    if (nodes[0] === 'furnace') {
+      // 两块可见热区围住炉口，同时保住首点及其相邻格。
+      const furnace = s.tiles.find(node => node.bossNode === 'furnace')!;
+      const near = neighbors(furnace.i).filter(j => pool.includes(j));
+      for (const j of [...near, ...pool.filter(j => !near.includes(j))].slice(0, 2)) s.tiles[j].fire = true;
+    }
   }
   // 大地之门先占位：它要离首点远一点，也得避开阶梯与龙王的落点
   if (p.door) {
@@ -1031,6 +1036,67 @@ export function ensureBoard(s: GameState, safeIndex: number): void {
 
   recalc(s);
   s.generated = true;
+}
+
+// 可见的首领机关不属于暗格威胁；启用条件与伤害上限共用同一份状态。
+const arenaBoss = (s: GameState) => s.tiles.find(t => t.kind === 'boss' && t.mob && t.mob.hp > 0);
+const activeNode = (s: GameState, kind: BossNodeKind) => s.tiles.find(t => t.kind === 'bossNode' && t.bossNode === kind && !t.used);
+const halfHealth = (m: Mob) => Math.ceil(m.maxHp / 2);
+const isMidFightNode = (kind: BossNodeKind) => kind !== 'outerSeal' && kind !== 'furnace';
+export function bossNodeReady(s: GameState, node: Tile) {
+  const boss = arenaBoss(s)?.mob;
+  return node.kind === 'bossNode' && !!node.bossNode && !node.used && !!boss
+    && (!isMidFightNode(node.bossNode) || boss.hp <= halfHealth(boss));
+}
+function bossMidNode(s: GameState) {
+  return s.tiles.find(t => t.kind === 'bossNode' && t.bossNode && !t.used && isMidFightNode(t.bossNode));
+}
+function arenaDamageCap(s: GameState, m: Mob): number {
+  if (!m.boss) return Infinity;
+  if (activeNode(s, 'outerSeal')) return 0;
+  return bossMidNode(s) ? Math.max(0, m.hp - halfHealth(m)) : Infinity;
+}
+function arenaHitFeedback(s: GameState, m: Mob, before: number, out: GameEvent[]) {
+  if (!m.boss) return;
+  const mid = bossMidNode(s);
+  if (mid && before > halfHealth(m) && m.hp === halfHealth(m)) {
+    say(s, 'log.boss.node.lit', { node: ref('tile.bossNode.' + mid.bossNode) }, 'warn');
+    ev(out, 'bossNodeLit', { i: mid.i });
+  }
+  const furnace = activeNode(s, 'furnace');
+  if (furnace && !furnace.bossNodeFlared) {
+    furnace.bossNodeFlared = true;
+    applyBurn(s, 3);
+    say(s, 'log.boss.node.flare', 'bad');
+    ev(out, 'status', { id: 'burn' });
+  }
+}
+function clearBossNode(s: GameState, t: Tile, out: GameEvent[], bomb: boolean) {
+  const kind = t.bossNode!;
+  const boss = arenaBoss(s)?.mob;
+  t.used = true; t.kind = 'empty';
+  if (kind === 'furnace') for (const tile of s.tiles) tile.fire = false;
+  if (!bomb) {
+    if (kind === 'riftHeat') { applyBurn(s, 4); ev(out, 'status', { id: 'burn' }); }
+    if (kind === 'riftTotem' || kind === 'outerSeal' || kind === 'innerSeal') { applyDefBreak(s); ev(out, 'status', { id: 'defBreak' }); }
+    if (kind === 'riftGrave' && boss) {
+      if (s.player.scrolls > 0) {
+        s.player.scrolls--;
+        boss.reviveHp = 0;
+        say(s, 'log.boss.node.bind', 'good');
+      } else {
+        applyDefBreak(s);
+        say(s, 'log.boss.node.unbound', 'warn');
+        ev(out, 'status', { id: 'defBreak' });
+      }
+    }
+  }
+  say(s, 'log.boss.node.cleared', { node: ref('tile.bossNode.' + kind) }, 'good');
+  ev(out, 'bossNodeClear', { i: t.i, kind });
+}
+function denyWard(s: GameState, out: GameEvent[], i: number) {
+  say(s, 'log.boss.node.locked', 'warn');
+  return ev(out, 'bossWard', { i });
 }
 
 function magicTotemDamage(f: number) {
@@ -1293,7 +1359,7 @@ function revealSolved(s: GameState, out: GameEvent[]) {
     say(s, 'log.focus', 'good');
   }
   if (perfect && hasRelic(s, 'chronicle')) {
-    const h = heal(s, Math.ceil(s.player.maxHp * RELIC_CHRONICLE_HEAL), out);
+    const h = heal(s, Math.ceil(maxHpOf(s.player) * RELIC_CHRONICLE_HEAL), out);
     say(s, 'log.chronicle', { hp: h }, 'good');
   }
   const gain = [];
@@ -1344,7 +1410,7 @@ function gainXp(s: GameState, amount: number, out: GameEvent[]) {
     p.lv++;
     p.xpNext = BAL.lvXp + BAL.lvXpF * (p.lv - 1);
     p.maxHp += BAL.lvHp;
-    p.hp = Math.min(p.maxHp, p.hp + BAL.lvHp);
+    p.hp = Math.min(maxHpOf(p), p.hp + BAL.lvHp);
     const atkEvery = BAL.lvAtkEvery || 1;
     const atkUp = p.lv % atkEvery === 0 ? addAtk(s, BAL.lvAtk) : 0;
     if (p.lv % BAL.lvDefEvery === 0) p.def += 1;
@@ -1448,7 +1514,7 @@ export function chooseLevel(s: GameState, id: string) {
   let gain = n;
   if (stat === 'atk') gain = addAtk(s, n);
   else if (stat === 'def') p.def += n;
-  else if (stat === 'maxHp') { p.maxHp += n; p.hp = Math.min(p.maxHp, p.hp + n); }
+  else if (stat === 'maxHp') { p.maxHp += n; p.hp = Math.min(maxHpOf(p), p.hp + n); }
   s.levelTaken = s.levelTaken || {};
   s.levelTaken[stat] = (s.levelTaken[stat] || 0) + n;
   s.levelChoices = null;
@@ -1488,7 +1554,7 @@ function applyMobDebuff(s: GameState, m: Mob, out: GameEvent[]) {
 
 function heal(s: GameState, amount: number, out: GameEvent[]) {
   const p = s.player;
-  const real = Math.min(amount, p.maxHp - p.hp);
+  const real = Math.max(0, Math.min(amount, maxHpOf(p) - p.hp));
   p.hp += real;
   if (real > 0) ev(out, 'heal', { amount: real });
   return real;
@@ -1513,25 +1579,25 @@ function addGold(s: GameState, amount: number, out: GameEvent[]) {
 }
 
 /* ─────────── 理智与状态 ─────────── */
-export const sanityState = (s: GameState) => {
-  const v = s && s.player ? (Number.isFinite(s.player.sanity) ? s.player.sanity : SANITY_START) : SANITY_START;
-  return v > SANITY_VALOR ? 'valor' : v < SANITY_DESPAIR ? 'despair' : v < SANITY_PANIC ? 'panic' : '';
-};
+export const sanityState = (s: GameState) => sanityStateAt(s?.player?.sanity ?? SANITY_START);
 export function syncStatus(s: GameState) {
   const p = s.player;
   if (!p) return;
-  const sane = Number.isFinite(p.sanity) ? p.sanity : SANITY_START;
-  p.defPenalty = (p.defBreak ? p.defBreak.amount : 0) + (sane < SANITY_DESPAIR ? 1 : 0);
+  const mind = sanityStateAt(p.sanity);
+  const penalty = mind === 'breakdown' ? SANITY_BREAKDOWN_DEF_PENALTY : mind === 'despair' ? SANITY_DESPAIR_DEF_PENALTY : 0;
+  p.defPenalty = (p.defBreak?.amount ?? 0) + penalty;
+  p.hp = Math.min(p.hp, maxHpOf(p));
 }
 export function defOf(s: GameState) {
   const p = s.player;
   return Math.max(0, (p.def || 0) - (p.defPenalty || 0));
 }
 function sanityCross(s: GameState, before: number, out: GameEvent[]) {
-  const a = before > SANITY_VALOR ? 'valor' : before < SANITY_DESPAIR ? 'despair' : before < SANITY_PANIC ? 'panic' : '';
+  const a = sanityStateAt(before);
   const b = sanityState(s);
   if (a === b) return;
-  if (b) say(s, 'log.sanity.' + b, 'bad');
+  if (a === 'breakdown') say(s, 'log.sanity.breakdown.recover', 'good');
+  else if (b) say(s, 'log.sanity.' + b, 'bad');
   else if (a) say(s, 'log.sanity.calm', 'good');
   ev(out, 'sanity', { value: s.player.sanity, state: b });
 }
@@ -1542,14 +1608,6 @@ export function loseSanity(s: GameState, n: number, out: GameEvent[]) {
   p.sanity = Math.max(0, before - n);
   sanityCross(s, before, out);
   syncStatus(s);
-  if (p.sanity <= 0 && s.status === 'playing') {
-    s.status = 'dead';
-    s.ending = 'failure';
-    s.endingFloor = 0;
-    s.deathCause = 'sanity';
-    say(s, 'log.death.sanity', 'bad');
-    ev(out, 'death', { floor: s.floor, cause: 'sanity' });
-  }
 }
 export function gainSanity(s: GameState, n: number, out: GameEvent[]) {
   const p = s.player;
@@ -1694,7 +1752,6 @@ function openTile(s: GameState, i: number, out: GameEvent[], opts: OpenOpts = {}
       }
       if (s.status !== 'playing') return;
       loseSanity(s, 2, out);
-      if (s.status !== 'playing') return;
       applyMobDebuff(s, t.mob!, out);
       s.pendingCombat = i;
       s.forcedCombat = i;
@@ -1863,11 +1920,14 @@ function tapInner(s: GameState, i: number) {
 
   if (s.mode === 'bomb') {
     const isWall = t.kind === 'wall' && !t.revealed;
+    const isNode = t.kind === 'bossNode' && t.revealed;
+    if (isNode && !bossNodeReady(s, t)) { denyWard(s, out, i); return free; }
+    if (t.mob?.boss && arenaDamageCap(s, t.mob) === 0) { denyWard(s, out, i); return free; }
     const isDeathTotem = t.revealed && t.kind === 'totemDeath' && !t.used;
     const isSummonTotem = t.revealed && t.kind === 'totemSummon' && !t.used;
     // 魔法图腾不可摧毁：炸弹只能省下这枚，不能把机关拔掉
     if (t.kind === 'totemMagic' && !t.used) { say(s, 'log.bomb.totem', 'warn'); return free; }
-    if (!isWall && !isDeathTotem && !isSummonTotem && (!t.revealed || !isThreat(t) || t.used)) { say(s, 'log.bomb.invalid', 'warn'); return free; }
+    if (!isNode && !isWall && !isDeathTotem && !isSummonTotem && (!t.revealed || !isThreat(t) || t.used)) { say(s, 'log.bomb.invalid', 'warn'); return free; }
     s.player.bombs--;
     s.mode = 'explore';
     ev(out, 'bomb', { i });
@@ -1876,6 +1936,7 @@ function tapInner(s: GameState, i: number) {
       say(s, 'log.torch', { gold: got }, 'good');
     }
     if (hasRelic(s, 'blastWave')) sweepTraps(s, i, out);
+    if (isNode) { clearBossNode(s, t, out, true); return { out, spent: true }; }
     if (isWall) {
       openTile(s, i, out, { force: true, silent: true });
       say(s, 'log.wall.break', 'magic');
@@ -1895,7 +1956,7 @@ function tapInner(s: GameState, i: number) {
     }
     // 固定伤害打在所有会挡住路的威胁上：血少的杂兵一发带走，精英与龙王要好几枚
     const wasMob = !!t.mob && t.mob!.hp > 0;
-    const dmg = wasMob ? bombDamage(s, t.mob!) : 0;
+    const dmg = wasMob ? Math.min(bombDamage(s, t.mob!), arenaDamageCap(s, t.mob!)) : 0;
     if (!wasMob) {
       t.used = true;
       say(s, 'log.bomb.hit', { target: ref('tile.trap') }, 'magic');
@@ -1916,16 +1977,14 @@ function tapInner(s: GameState, i: number) {
       say(s, 'log.bomb.wound', { mob: ref('mob.' + m.id + '.name'), dmg: applied, hp: m.hp }, 'bad');
       return { out, spent: true };
     }
-    t.mob!.hp = Math.max(0, t.mob!.hp - dmg);
-    ev(out, 'mobHurt', { i, amount: dmg });
+    const before = t.mob!.hp;
+    t.mob!.hp = Math.max(0, before - dmg);
+    ev(out, 'mobHurt', { i, amount: Math.min(dmg, before) });
+    arenaHitFeedback(s, t.mob!, before, out);
     // 固定伤害：砸得死就按正常击杀结算（经验、金币、击杀类遗物），砸不死就只削血
     if (t.mob!.hp <= 0) {
       // 墓园的复活要按真实血量结算：这一枚炸弹只打掉第一管血，它半血站起来，炸弹照样消耗。
-      if (t.mob!.reviveHp && !t.mob!.revived) {
-        t.mob!.revived = true;
-        t.mob!.hp = t.mob!.reviveHp;
-        say(s, 'log.revive', { mob: ref('mob.' + t.mob!.id + '.name'), hp: t.mob!.reviveHp }, 'bad');
-        ev(out, 'revive', { i, hp: t.mob!.reviveHp });
+      if (reviveMob(t.mob!, i, s, out)) {
         if (s.forcedCombat === i) s.pendingCombat = i;
         return { out, spent: true };
       }
@@ -1992,6 +2051,11 @@ function tapInner(s: GameState, i: number) {
   }
 
   // 已探明格
+  if (t.kind === 'bossNode') {
+    if (!bossNodeReady(s, t)) { denyWard(s, out, i); return free; }
+    clearBossNode(s, t, out, false);
+    return { out, spent: true };
+  }
   if (t.kind === 'wall') return free;
   if (isMobKind(t.kind) && t.mob && t.mob!.hp > 0) {
     s.pendingCombat = i;
@@ -2120,7 +2184,7 @@ export function bombDamage(s: GameState, mob: Mob) {
 function brawlerGrow(s: GameState, out: GameEvent[]) {
   const p = s.player;
   const type = BRAWLER_TYPES[Math.floor(rand(s) * BRAWLER_TYPES.length)];
-  if (type === 'hp') { p.maxHp += BRAWLER_HP; p.hp = Math.min(p.maxHp, p.hp + BRAWLER_HP); }
+  if (type === 'hp') { p.maxHp += BRAWLER_HP; p.hp = Math.min(maxHpOf(p), p.hp + BRAWLER_HP); }
   else if (type === 'def') p.def += BRAWLER_DEF;
   else if (type === 'atk') addAtk(s, BRAWLER_ATK);
   else p.killHeal += BRAWLER_HEAL;
@@ -2134,6 +2198,15 @@ function brawlerGrow(s: GameState, out: GameEvent[]) {
 
 // 击杀结算集中在一处：普攻与炸弹共用同一套经验、金币与击杀类遗物，
 // 炸弹杀死的敌人不会变成「不算击杀」的黑洞。
+function reviveMob(m: Mob, i: number, s: GameState, out: GameEvent[]): boolean {
+  if (!m.reviveHp || m.revived) return false;
+  m.revived = true;
+  m.hp = m.reviveHp;
+  say(s, 'log.revive', { mob: ref('mob.' + m.id + '.name'), hp: m.reviveHp }, 'bad');
+  ev(out, 'revive', { i, hp: m.reviveHp });
+  return true;
+}
+
 function killMob(s: GameState, t: Tile, out: GameEvent[], opts: KillOpts = {}) {
   const p = s.player, m = t.mob!;
   m.hp = 0;
@@ -2163,7 +2236,7 @@ function killMob(s: GameState, t: Tile, out: GameEvent[], opts: KillOpts = {}) {
   if (hasRelic(s, 'heartEater') && s.relicState.heart < RELIC_HEART_CAP) {
     s.relicState.heart++;
     p.maxHp += RELIC_HEART_GAIN;
-    p.hp = Math.min(p.maxHp, p.hp + RELIC_HEART_GAIN);
+    p.hp = Math.min(maxHpOf(p), p.hp + RELIC_HEART_GAIN);
     syncRelicMods(s);
     say(s, 'log.hearteater', { gain: RELIC_HEART_GAIN, have: s.relicState.heart, cap: RELIC_HEART_CAP }, 'magic');
   }
@@ -2232,14 +2305,12 @@ function strikeHeart(s: GameState, i: number, out: GameEvent[], f: ForecastResul
   if (f.counters > 0) {
     if (m.phaseId === 'tentacle') {
       loseSanity(s, HEART.tentacle.sanity, out);
-      if (s.status !== 'playing') return out;
       applyBurn(s, HEART.tentacle.burn);
       applyPoison(s, HEART.tentacle.poison);
       say(s, 'log.heart.tentacle', { sanity: HEART.tentacle.sanity, poison: HEART.tentacle.poison, burn: HEART.tentacle.burn }, 'bad');
       ev(out, 'status', { id: 'heartTentacle' });
     } else if (m.phaseId === 'core') {
       loseSanity(s, HEART.core.sanity, out);
-      if (s.status !== 'playing') return out;
       m.atk += HEART.core.grow;
       m.hp = Math.min(m.maxHp, m.hp + f.heal);
       m.doomCharge = f.doomAfter;
@@ -2279,12 +2350,20 @@ export function previewStrike(s: GameState, i: number) {
   const statusLethal = next.status === 'dead';
   const statusDamage = s.player.hp - next.player.hp;
   const statusAbsorb = s.player.shield - next.player.shield;
-  const f = forecastOnce(next.player, m, atkOf(next));
-  if (statusLethal) Object.assign(f, {
+  const cap = arenaDamageCap(s, m);
+  const warded = cap === 0;
+  const f = forecastOnce(next.player, m, atkOf(next), cap);
+  if (statusLethal || warded) Object.assign(f, {
     deal: 0, take: 0, absorb: 0, reflect: 0, thorns: 0, counters: 0,
-    kill: false, revive: false, thornsKill: false, lethal: true, doomLethal: false,
+    kill: false, revive: false, thornsKill: false, lethal: statusLethal && !warded, doomLethal: false,
   });
-  return { ...f, statusDamage, statusAbsorb, blocked: f.lethal && !f.doomLethal && s.forcedCombat !== i };
+  const sanityLoss = m.finalBoss && f.counters > 0
+    ? m.phaseId === 'tentacle' ? HEART.tentacle.sanity : m.phaseId === 'core' ? HEART.core.sanity : 0
+    : f.take > 0 && !m.finalBoss ? 1 : 0;
+  // 反击后才扣理智；新上限若低于剩余生命，预演也要画出被压掉的那一截。
+  const capLoss = !warded && !f.lethal && sanityLoss > 0
+    ? Math.max(0, next.player.hp - f.take - maxHpOf({ ...next.player, sanity: Math.max(0, next.player.sanity - sanityLoss) })) : 0;
+  return { ...f, warded, capLoss, statusDamage: warded ? 0 : statusDamage, statusAbsorb: warded ? 0 : statusAbsorb, blocked: warded || f.lethal && !f.doomLethal && s.forcedCombat !== i };
 }
 
 // 逐击结算：只有接受动作后，才在实际状态上推进回合并应用刚才的预演。
@@ -2295,6 +2374,7 @@ export function strike(s: GameState, i: number) {
   if (!t || !t.mob || t.mob!.hp <= 0) return out;
   const p = s.player, m = t.mob!;
   const f = previewStrike(s, i);
+  if (f.warded) return denyWard(s, out, i);
   if (f.blocked) { say(s, 'log.attack.lethal', 'bad'); ev(out, 'blocked', { i }); return out; }
   s.stats.turns++;
   tickStatuses(s, out);
@@ -2305,14 +2385,10 @@ export function strike(s: GameState, i: number) {
   const before = m.hp;
   m.hp = Math.max(0, m.hp - f.deal);
   ev(out, 'mobHurt', { i, amount: Math.min(f.deal, before) });
+  arenaHitFeedback(s, m, before, out);
   if (m.hp <= 0) {
     // 墓园的第二管血：这一刀只打空第一管，它站起来后仍然会还手。
-    if (m.reviveHp && !m.revived) {
-      m.revived = true;
-      m.hp = m.reviveHp;
-      say(s, 'log.revive', { mob: ref('mob.' + m.id + '.name'), hp: m.reviveHp }, 'bad');
-      ev(out, 'revive', { i, hp: m.reviveHp });
-    } else {
+    if (!reviveMob(m, i, s, out)) {
       const xp = killMob(s, t, out);
       say(s, 'log.kill.strike', { mob: ref('mob.' + m.id + '.name'), xp }, 'good');
       return afterKill(s, t, out);
@@ -2328,15 +2404,18 @@ export function strike(s: GameState, i: number) {
     hurt(s, f.take, out, 'mob', i, m.id);
     if (s.status !== 'playing') return out;
     loseSanity(s, 1, out);
-    if (s.status !== 'playing') return out;
   }
   applyMobDebuff(s, m, out);
   if (f.thorns > 0 && m.hp > 0) {
     const had = m.hp;
-    m.hp = Math.max(0, m.hp - f.thorns);
-    ev(out, 'mobHurt', { i, amount: Math.min(f.thorns, had) });
-    say(s, 'log.strike.thorns', { n: Math.min(f.thorns, had) }, 'magic');
-    if (m.hp <= 0) {
+    const damage = Math.min(f.thorns, had, arenaDamageCap(s, m));
+    if (damage > 0) {
+      m.hp -= damage;
+      ev(out, 'mobHurt', { i, amount: damage });
+      say(s, 'log.strike.thorns', { n: damage }, 'magic');
+      arenaHitFeedback(s, m, had, out);
+    }
+    if (m.hp <= 0 && !reviveMob(m, i, s, out)) {
       const xp = killMob(s, t, out);
       say(s, 'log.kill.strike', { mob: ref('mob.' + m.id + '.name'), xp }, 'good');
       return afterKill(s, t, out);
@@ -2380,6 +2459,7 @@ export function attack(s: GameState, i: number) {
   if (s.status !== 'playing') return out;
   const t = s.tiles[i];
   if (!t || !t.mob || t.mob!.hp <= 0) return out;
+  if (t.mob.boss && s.tiles.some(tile => tile.kind === 'bossNode' || tile.bossNode)) return strike(s, i);
   const p = s.player;
   const next = projectCombatStart(s);
   if (s.forcedCombat !== i && (next.status === 'dead' || forecast(next.player, t.mob, atkOf(next)).lethal)) {
@@ -2406,7 +2486,6 @@ export function attack(s: GameState, i: number) {
   if (f.take > 0) hurt(s, f.take, out, 'mob', i, t.mob!.id);
   if (s.status !== 'playing') return out;
   if (f.take > 0) loseSanity(s, 1, out);
-  if (s.status !== 'playing') return out;
   if (f.counters > 0) applyMobDebuff(s, t.mob!, out);
   // 墓园：预演已把第二管血算进回合与反击，这里只补一条叙事与动画，奖励仍然只结一次。
   if (t.mob!.reviveHp && !t.mob!.revived) {
@@ -2455,7 +2534,7 @@ export function usePotion(s: GameState) {
   if (s.status !== 'playing') return out;
   const p = s.player;
   if (p.potions <= 0) { say(s, 'log.no.potion', 'warn'); return out; }
-  if (p.hp >= p.maxHp) { say(s, 'log.hp.full', 'warn'); return out; }
+  if (p.hp >= maxHpOf(p)) { say(s, 'log.hp.full', 'warn'); return out; }
   p.potions--;
   const healer = hasTalent(s, 'healer');
   if (healer) {
@@ -2464,7 +2543,7 @@ export function usePotion(s: GameState) {
   }
   const pct = hasRelic(s, 'ironStomach') ? 0.38 : BAL.potionPct;
   const flat = (healer ? HEALER_POTION_HEAL : 0) + (hasRelic(s, 'richBrew') ? RELIC_POTION_FLAT : 0);
-  const amount = heal(s, Math.ceil(p.maxHp * pct) + flat, out);
+  const amount = heal(s, Math.ceil(maxHpOf(p) * pct) + flat, out);
   if (healer) say(s, 'log.potion.healer', { n: amount, hp: HEALER_POTION_MAXHP }, 'good');
   else say(s, 'log.potion', { n: amount }, 'good');
   return out;
@@ -2531,7 +2610,6 @@ export function robShop(s: GameState, i: number) {
   if (!t || t.kind !== 'shopRelic' || !t.robbery || s.shopRobbed) { ev(out, 'deny'); return out; }
   s.shopRobbed = true;
   loseSanity(s, 5, out);
-  if (s.status !== 'playing') return out;
   t.robbery = false;
   t.robLoot = Array.isArray(t.relicOffer!) ? t.relicOffer!.slice() : [];
   t.relicOffer! = [];
@@ -2616,7 +2694,7 @@ export function altarChoose(s: GameState, i: number, choice: string) {
     say(s, 'log.altar.blood', { n: gain }, 'magic');
   } else if (choice === 'pray') {
     const pct = hasRelic(s, 'altarGrace') ? 0.75 : BAL.prayPct;
-    const h = heal(s, Math.ceil(p.maxHp * pct), out);
+    const h = heal(s, Math.ceil(maxHpOf(p) * pct), out);
     gainSanity(s, 5, out);
     say(s, 'log.altar.pray', { n: h }, 'good');
   } else if (choice === 'banner') {
@@ -2703,9 +2781,9 @@ export function tryDescend(s: GameState) {
     gainXp(s, lv.xpFloor, out);
     say(s, 'log.level.xp', { n: lv.xpFloor }, 'good');
   }
-  heal(s, Math.ceil(s.player.maxHp * BAL.descendPct), out);
+  heal(s, Math.ceil(maxHpOf(s.player) * BAL.descendPct), out);
   if (hasRelic(s, 'rations')) {
-    const h = heal(s, Math.ceil(s.player.maxHp * RELIC_RATION_HEAL), out);
+    const h = heal(s, Math.ceil(maxHpOf(s.player) * RELIC_RATION_HEAL), out);
     say(s, 'log.rations', { hp: h }, 'good');
   }
   if (hasRelic(s, 'bannerLord')) {
@@ -2726,11 +2804,10 @@ export function tryDescend(s: GameState) {
   }
   s.floor++;
   loseSanity(s, 1, out);
-  if (s.bookChapter && s.status === 'playing') {
+  if (s.bookChapter) {
     loseSanity(s, 2, out);
     say(s, 'log.book.drain', 'bad');
   }
-  if (s.status !== 'playing') return out;
   if (hasRelic(s, 'rosary')) gainSanity(s, 4, out);
   tickStatuses(s, out);
   if (s.status !== 'playing') return out;
@@ -2750,6 +2827,7 @@ export function tryDescend(s: GameState) {
 function defeatBoss(s: GameState, t: Tile, out: GameEvent[]) {
   if (isFinalFloor(s.floor)) return out.concat(winRun(s, 'perfect'));
   s.bossDown = true;
+  for (const node of s.tiles) if (node.kind === 'bossNode') { node.kind = 'empty'; node.used = true; }
   say(s, 'log.boss.down', { mob: ref('mob.' + t.mob!.id + '.name') }, 'good');
   ev(out, 'bossDown', { floor: s.floor });
   if (s.floor === 20 && !s.keyTooth) {
@@ -2930,16 +3008,16 @@ export function chooseRelic(s: GameState, id: string) {
 function grantRelic(s: GameState, id: string, out: GameEvent[]): GameEvent[] {
   const p = s.player;
   s.relics.push(id);
-  if (id === 'bloodPact') { addAtk(s, 4); p.maxHp = Math.max(8, p.maxHp - 8); p.hp = Math.min(p.hp, p.maxHp); }
+  if (id === 'bloodPact') { addAtk(s, 4); p.maxHp = Math.max(8, p.maxHp - 8); p.hp = Math.min(p.hp, maxHpOf(p)); }
   if (id === 'glassCannon') addAtk(s, 3);
-  if (id === 'warPaint') { addAtk(s, RELIC_PAINT_ATK); p.maxHp = Math.max(8, p.maxHp - RELIC_PAINT_HP); p.hp = Math.min(p.hp, p.maxHp); }
+  if (id === 'warPaint') { addAtk(s, RELIC_PAINT_ATK); p.maxHp = Math.max(8, p.maxHp - RELIC_PAINT_HP); p.hp = Math.min(p.hp, maxHpOf(p)); }
   if (id === 'whetstone') addAtk(s, RELIC_WHETSTONE_ATK);
   if (id === 'ribguard') p.def += RELIC_RIB_DEF;
-  if (id === 'bloodSac') { p.maxHp += RELIC_BLOOD_SAC_HP; p.hp = Math.min(p.maxHp, p.hp + RELIC_BLOOD_SAC_HP); }
+  if (id === 'bloodSac') { p.maxHp += RELIC_BLOOD_SAC_HP; p.hp = Math.min(maxHpOf(p), p.hp + RELIC_BLOOD_SAC_HP); }
   if (id === 'pennant') s.flagBonus = Math.min(FLAG_BONUS_CAP, s.flagBonus + RELIC_PENNANT_FLAGS);
   if (id === 'vow') {
     p.maxHp += RELIC_VOW_HP;
-    p.hp = Math.min(p.maxHp, p.hp + RELIC_VOW_HP);
+    p.hp = Math.min(maxHpOf(p), p.hp + RELIC_VOW_HP);
     p.def += RELIC_VOW_DEF;
     p.atk = Math.max(1, p.atk - RELIC_VOW_ATK);
   }
@@ -3118,6 +3196,7 @@ export function deserialize(text: string) {
 }
 
 export function tileLabel(t: Tile) {
+  if (t.kind === 'bossNode') return tr('tile.bossNode.' + t.bossNode);
   if (!t.revealed) {
     if (t.kind === 'wall') return tr('tile.wall');
     if (t.fire) return tr('tile.fire');

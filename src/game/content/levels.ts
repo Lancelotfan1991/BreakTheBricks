@@ -44,6 +44,15 @@ export const levelBonusCount = (s: { levelTaken?: Record<string, number> }): num
 
 // ---------- 天赋（职业） ----------
 // 每局开局选一个，整局不可更换；效果常驻，UI 里占遗物条第一格。
+export const GLADIATOR_SOLO_ATK = 2;
+export const HEALER_POTION_HEAL = 1;
+export const HEALER_POTION_MAXHP = 1;
+export const BRAWLER_EVERY = 8;
+export const BRAWLER_HP = 1;
+export const BRAWLER_DEF = 1;
+export const BRAWLER_ATK = 1;
+export const BRAWLER_HEAL = 1;
+export const CHEST_FIND_CHANCE = 0.03;
 export const TALENTS: TalentDef[] = [
   { id: 'gladiator', icon: 'sword', color: '#ffab2e' },
   { id: 'brawler', icon: 'hand', color: '#ff6b8a' },
@@ -52,7 +61,13 @@ export const TALENTS: TalentDef[] = [
 ];
 export const talentById = (id: string): TalentDef | undefined => TALENTS.find((t) => t.id === id);
 export const talentName = (t: TalentDef): string => tr('talent.' + t.id + '.name');
-export const talentDesc = (t: TalentDef): string => tr('talent.' + t.id + '.desc');
+export function talentDesc(t: TalentDef): string {
+  return tr('talent.' + t.id + '.desc', {
+    soloAtk: GLADIATOR_SOLO_ATK, every: BRAWLER_EVERY, hp: BRAWLER_HP, def: BRAWLER_DEF,
+    atk: BRAWLER_ATK, heal: BRAWLER_HEAL, chestPct: Math.round(CHEST_FIND_CHANCE * 100),
+    healerHeal: HEALER_POTION_HEAL, healerHp: HEALER_POTION_MAXHP,
+  });
+}
 export const talentFlavor = (t: TalentDef): string => tr('talent.' + t.id + '.flavor');
 export const talentWho = (t: TalentDef): string => tr('talent.' + t.id + '.who');
 export const hasTalent = (s: { talent?: string | null }, id: string): boolean => s.talent === id;
@@ -71,5 +86,3 @@ export function awardTalentMedal(meta: Meta, id: string): boolean {
   return true;
 }
 export const talentMedalCount = (meta: Meta | null | undefined): number => TALENTS.filter((t) => meta && meta.medals && meta.medals[t.id]).length;
-
-// 医者：每层直接入包 1 瓶；服药额外回复 10 点，并永久 +10 生命上限。

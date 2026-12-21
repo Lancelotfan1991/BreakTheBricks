@@ -2,7 +2,7 @@
 // node tests/simulate.mjs [runs] [difficulty] [build] [talent]   build ∈ reason(推理流) / body(体魄流)，缺省为混合抓取；talent ∈ gladiator / brawler / treasureHunter / healer
 import {
   createRun, tapTile, strike, previewStrike, usePotion, eventBuy, altarChoose, tryDescend, closePending, useDoor,
-  forecast, neighbors, canDescend, SIZE, MAX_FLOOR, shopPrice, setMode, chooseRelic, chooseLevel,
+  forecast, maxHpOf, neighbors, canDescend, SIZE, MAX_FLOOR, shopPrice, bossNodeReady, setMode, chooseRelic, chooseLevel,
   levelChoiceStat, levelChoiceAmount, chooseTalent, atkOf, wallOpen, chooseTheme,
   spinWheel, boxChoose, BOX_STAGES, chooseEnding, libraryChoose, crackChoose, hutEnter, remainsSearch, REMAINS_KINDS,
   toggleFlag, flagCap, flagBonusLeft, ALTAR_FLAG_BONUS, RELIC_SURVEY_CAP, EVENT_ITEMS,
@@ -99,7 +99,7 @@ function shopPass(s, build) {
   let guard = 0;
   while (guard++ < 12) {
     if (p.poison && tryBuy('antidote')) continue;
-    if (p.hp < p.maxHp * 0.5 && p.potions === 0 && tryBuy('potion')) continue;
+    if (p.hp < maxHpOf(p) * 0.5 && p.potions === 0 && tryBuy('potion')) continue;
     if (build === 'reason' && flagBonusLeft(s) > 0 && p.gold >= shopPrice(s, 'pouch') + 20 && tryBuy('pouch')) continue;
     if (build === 'body' && p.gold >= shopPrice(s, 'elixir') + 20 && tryBuy('elixir')) continue;
     if (p.gold >= shopPrice(s, 'whet') + 20 && tryBuy('whet')) continue;
@@ -143,7 +143,7 @@ const BUILD_PREF = {
 export function levelValue(s, id) {
   const p = s.player;
   const stat = levelChoiceStat(id), n = levelChoiceAmount(id);
-  const missing = Math.max(0, p.maxHp - p.hp);
+  const missing = Math.max(0, maxHpOf(p) - p.hp);
   const left = Math.max(1, MAX_FLOOR - s.floor);   // 还剩几层
   const kills = 12;                                 // 每层大约击杀数
   if (stat === 'atk') return n * 6;
@@ -177,7 +177,7 @@ function pickRelic(s, prefer) {
     const idle = table.slice().reverse().find((id) => s.relicChoices.includes(id));
     return idle || s.relicChoices[0];
   }
-  const hurt = s.player.hp < s.player.maxHp * 0.6;
+  const hurt = s.player.hp < maxHpOf(s.player) * 0.6;
   const val = (id) => {
     const idx = table.indexOf(id);
     // 表外遗物给低分而不是 indexOf(-1) 反推出的最高分，否则新增遗物会被机器人当成首选
@@ -214,7 +214,7 @@ export function playRun(difficulty, seed, verbose = false, prefer = null, build 
   let retry = -1, retrySig = '';
   let mark = { floor: 1, dmg: 0, healed: 0 };
   const snap = () => {
-    floors.push({ floor: mark.floor, hp: s.player.hp, maxHp: s.player.maxHp, lv: s.player.lv, atk: s.player.atk, def: s.player.def, gold: s.player.gold, potions: s.player.potions, dmg: dmg - mark.dmg, healed: healed - mark.healed });
+    floors.push({ floor: mark.floor, hp: s.player.hp, maxHp: maxHpOf(s.player), lv: s.player.lv, atk: s.player.atk, def: s.player.def, gold: s.player.gold, potions: s.player.potions, dmg: dmg - mark.dmg, healed: healed - mark.healed });
     mark = { floor: s.floor, dmg, healed };
   };
   const run = (fn, ...a) => {
@@ -246,7 +246,7 @@ export function playRun(difficulty, seed, verbose = false, prefer = null, build 
     if (s.pendingAltar >= 0) {
       const p = s.player;
       // 加满上限后旗帜祝福会被拒绝且不消耗祭坛，必须换一个选项，否则 pendingAltar 永远关不掉
-      const choice = p.hp < p.maxHp * 0.6 ? 'pray'
+      const choice = p.hp < maxHpOf(p) * 0.6 ? 'pray'
         : build === 'reason' && flagBonusLeft(s) >= ALTAR_FLAG_BONUS ? 'banner'
           : p.hp > 20 ? 'blood' : p.def > 0 ? 'greed' : 'pray';
       run(altarChoose, s.pendingAltar, choice);
@@ -258,10 +258,14 @@ export function playRun(difficulty, seed, verbose = false, prefer = null, build 
     if (doorTile) { run(tapTile, doorTile.i); continue; }
     // 死亡/召唤图腾都可炸：血线尚可时用炸弹拔掉，别让增幅与增援滚起来
     const dangerTotem = s.tiles.find((t) => t.revealed && !t.used && (t.kind === 'totemDeath' || t.kind === 'totemSummon'));
-    if (dangerTotem && s.player.bombs >= 2 && s.player.hp > s.player.maxHp * 0.5) {
+    if (dangerTotem && s.player.bombs >= 2 && s.player.hp > maxHpOf(s.player) * 0.5) {
       setMode(s, 'bomb');
       run(tapTile, dangerTotem.i);
       continue;
+    }
+    if (s.forcedCombat < 0) {
+      const node = s.tiles.find((t) => bossNodeReady(s, t));
+      if (node) { run(tapTile, node.i); continue; }
     }
     if (s.pendingCombat >= 0) {
       const t = s.tiles[s.pendingCombat];
@@ -269,7 +273,7 @@ export function playRun(difficulty, seed, verbose = false, prefer = null, build 
       const mayStrike = !f.blocked && !f.lethal;
       if (s.forcedCombat === s.pendingCombat) {
         // 偷袭战无路可退：药水把血补到能扛，炸弹削到能打，最后只能硬拼
-        if (f.lethal && s.player.potions > 0 && s.player.hp < s.player.maxHp) { run(usePotion); potionsUsed++; continue; }
+        if (f.lethal && s.player.potions > 0 && s.player.hp < maxHpOf(s.player)) { run(usePotion); potionsUsed++; continue; }
         if (f.lethal && s.player.bombs > 0) { setMode(s, 'bomb'); run(tapTile, t.i); continue; }
         run(strike, s.pendingCombat);
         continue;
@@ -277,14 +281,14 @@ export function playRun(difficulty, seed, verbose = false, prefer = null, build 
       const must = t.kind === 'elite' || t.kind === 'boss';
       if (mayStrike && (must || cheapFight(s, t, 0.42))) {
         run(strike, s.pendingCombat);
-      } else if (must && f.lethal && s.player.hp < s.player.maxHp && s.player.potions > 0) {
+      } else if (must && f.lethal && s.player.hp < maxHpOf(s.player) && s.player.potions > 0) {
         // 先回血再考虑炸弹：炸弹现在是固定伤害，补不掉的血只能靠药水补
         run(usePotion);
       } else if (must && s.player.bombs > 0) {
         closePending(s); setMode(s, 'bomb'); run(tapTile, t.i);
       } else if (must && f.lethal) {
         shopPass(s, build);
-        if (s.player.hp < s.player.maxHp && s.player.potions > 0) { run(usePotion); continue; }
+        if (s.player.hp < maxHpOf(s.player) && s.player.potions > 0) { run(usePotion); continue; }
         const f2 = previewStrike(s, t.i);
         if (!f2.lethal) { run(strike, s.pendingCombat); continue; }
         closePending(s); blocked++;
@@ -308,7 +312,7 @@ export function playRun(difficulty, seed, verbose = false, prefer = null, build 
     // 祭坛／宝箱／药水翻开后都留在原地，必须再点一次才交互
     const altar = s.tiles.find((t) => t.revealed && !t.used && t.kind === 'altar');
     if (altar) { run(tapTile, altar.i); continue; }
-    if (p.hp < p.maxHp * 0.45 && p.potions > 0) { run(usePotion); potionsUsed++; continue; }
+    if (p.hp < maxHpOf(p) * 0.45 && p.potions > 0) { run(usePotion); potionsUsed++; continue; }
     shopPass(s, build);
 
     // 推理流用卷轴喂测绘师：挑暗格最密处展开，一次探明的威胁最多
@@ -329,7 +333,7 @@ export function playRun(difficulty, seed, verbose = false, prefer = null, build 
 
     if (canDescend(s)) {
       const left = s.tiles.find((t) => cheapFight(s, t, 0.22));
-      if (!left || p.hp < p.maxHp * 0.4) { run(tryDescend); trace.push(`F${s.floor}`); continue; }
+      if (!left || p.hp < maxHpOf(p) * 0.4) { run(tryDescend); trace.push(`F${s.floor}`); continue; }
       run(strike, left.i); continue;
     }
     const i = bestSafeTile(s);
@@ -353,7 +357,7 @@ export function playRun(difficulty, seed, verbose = false, prefer = null, build 
     run(tapTile, i);
   }
   const res = {
-    seed, difficulty, status: s.status, ending: s.ending, floor: s.floor, lv: s.player.lv, hp: s.player.hp, maxHp: s.player.maxHp,
+    seed, difficulty, status: s.status, ending: s.ending, floor: s.floor, lv: s.player.lv, hp: s.player.hp, maxHp: maxHpOf(s.player),
     atk: s.player.atk, def: s.player.def, kills: s.stats.kills, turns: s.stats.turns, guard,
     stuck: guard >= 12000, dmg, healed, potionsUsed, blocked, ambushes, trace: trace.join('>'), floors,
     relics: s.relics.slice(), whet: s.relicState.whet, solves, solveFlags, perfect,

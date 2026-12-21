@@ -83,6 +83,17 @@ test('动态键族：难度/商店/怪物/楼层/遗物/祭坛/稀有度/分类�
   }
 });
 
+test('职业卡片沿用规则层数值，且不残留占位符', () => {
+  const desc = (id) => G.talentDesc(G.talentById(id));
+  assert.ok(desc('gladiator').includes('+' + G.GLADIATOR_SOLO_ATK));
+  assert.ok(!desc('gladiator').includes('翻倍'));
+  assert.ok(desc('brawler').includes('每击败 ' + G.BRAWLER_EVERY + ' 个'));
+  assert.ok(desc('brawler').includes('生命上限 +' + G.BRAWLER_HP));
+  assert.ok(desc('healer').includes('额外回复 ' + G.HEALER_POTION_HEAL + ' 点'));
+  assert.ok(desc('healer').includes('获得 ' + G.HEALER_POTION_MAXHP + ' 点生命上限'));
+  for (const talent of G.TALENTS) assert.doesNotMatch(G.talentDesc(talent), /\{\w+\}/);
+});
+
 test('怪物文案覆盖所有会生成的怪', () => {
   const ids = new Set(['guardian', 'dragon']);
   for (const seed of [1, 7, 19]) {

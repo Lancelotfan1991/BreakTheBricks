@@ -50,12 +50,28 @@ export const SHIELD_POTION_GAIN = 3;
 export const RELIC_SHIELD_LANTERN = 2;   // 守夜灯：每层开始的护盾
 export const RELIC_SHIELD_CORE_BONUS = 2; // 盾芯：护盾药剂额外护盾
 
-// 理智：0–100。高于 80 英勇，低于 60 恐慌，低于 20 绝望；只影响面板，不引入随机。
+// 理智：0 进入崩溃但不结束本局；恢复到正数时回到相应档位。
 export const SANITY_MAX = 100;
 export const SANITY_START = 100;
 export const SANITY_VALOR = 80;
 export const SANITY_PANIC = 60;
 export const SANITY_DESPAIR = 20;
+export const SANITY_DESPAIR_ATK_PENALTY = 2;
+export const SANITY_DESPAIR_DEF_PENALTY = 1;
+export const SANITY_BREAKDOWN_ATK_PENALTY = 4;
+export const SANITY_BREAKDOWN_DEF_PENALTY = 3;
+export const SANITY_DESPAIR_HP_PENALTY = 0.15;
+export const SANITY_BREAKDOWN_HP_PENALTY = 0.30;
+// maxHp 是永久上限；理智只影响可用上限，不在存档中重复扣除。
+export function maxHpOf(p: { maxHp: number; sanity: number }): number {
+  const band = sanityStateAt(p.sanity);
+  const penalty = band === 'breakdown' ? SANITY_BREAKDOWN_HP_PENALTY : band === 'despair' ? SANITY_DESPAIR_HP_PENALTY : 0;
+  return Math.max(1, p.maxHp - Math.floor(p.maxHp * penalty));
+}
+export function sanityStateAt(value: number) {
+  const n = Number.isFinite(value) ? value : SANITY_START;
+  return n <= 0 ? 'breakdown' : n > SANITY_VALOR ? 'valor' : n < SANITY_DESPAIR ? 'despair' : n < SANITY_PANIC ? 'panic' : '';
+}
 // 状态：燃烧/中毒按「战斗交换或下行一层」结算一次，持续回合数写在状态上。
 export const BURN_TURNS = 5;
 export const BURN_DMG = 1;         // 没有技能值时的灼伤兜底

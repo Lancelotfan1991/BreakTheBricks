@@ -61,7 +61,7 @@ let difficulty: string = localStorage.getItem('bbr.diff') || 'normal';
 let meta: MetaRecord = loadMeta();
 let tiles: TileButton[] = [];
 let sheetKind: string | null = null;
-let lastSanityBand: string | null = null;
+let lastSanityBand: ReturnType<typeof sanityBand> | null = null;
 let sheetLock = false;
 let busy = false;
 // 行囊两段式：第一次点选，第二次确认使用；抽屉重绘时靠它保住选中项
@@ -106,10 +106,18 @@ function fitBoard() {
 
 /* ─────────── 棋盘渲染 ─────────── */
 const svg = (id: string, cls = 'ic') => `<svg class="${cls}" aria-hidden="true"><use href="#i-${id}"/></svg>`;
-const sanityBand = (n: number) => n > G.SANITY_VALOR ? 'silent' : n >= G.SANITY_PANIC ? 'sway' : n >= G.SANITY_DESPAIR ? 'whisper' : 'hear';
+const sanityBand = (n: number) => ({ valor: 'silent', '': 'sway', panic: 'whisper', despair: 'hear', breakdown: 'breakdown' } as const)[G.sanityStateAt(n)];
+const detectorOffInBand = (band: ReturnType<typeof sanityBand>) => band === 'hear' || band === 'breakdown';
+const SANITY_DESCRIPTION = {
+  despairAtk: G.SANITY_DESPAIR_ATK_PENALTY, despairDef: G.SANITY_DESPAIR_DEF_PENALTY,
+  breakdownAtk: G.SANITY_BREAKDOWN_ATK_PENALTY, breakdownDef: G.SANITY_BREAKDOWN_DEF_PENALTY,
+  despairHp: Math.round(G.SANITY_DESPAIR_HP_PENALTY * 100), breakdownHp: Math.round(G.SANITY_BREAKDOWN_HP_PENALTY * 100),
+};
 function resetSanityFx() {
-  const fx = $('#sanityFx');
-  if (fx) { fx.style.setProperty('--fog-g', '0'); fx.style.setProperty('--fog-b', '0'); fx.style.setProperty('--fog-r', '0'); }
+  if (el.sanityFx) {
+    el.sanityFx.hidden = true;
+    el.sanityFx.removeAttribute('style');
+  }
   if (el.board) el.board.classList.remove('detector-down');
   lastSanityBand = null;
 }
@@ -187,6 +195,17 @@ function tileView(t: Tile): TileView {
     cls += ' tile-wall-open';
     n = t.n;
     inner = svg('wall') + iconNum(n);
+    return { cls, inner, n, label };
+  }
+  if (t.kind === 'bossNode') {
+    const ready = G.bossNodeReady(S, t);
+    cls += ' tile-boss-node' + (ready ? ' tile-node-ready' : ' tile-node-dormant');
+    const kind = t.bossNode!;
+    const icon = kind === 'furnace' || kind === 'riftHeat' ? 'flame' : kind === 'riftTotem' ? 'totem'
+      : kind === 'riftGrave' ? 'skull' : kind === 'innerSeal' || kind === 'outerSeal' ? 'lock' : 'sparkle';
+    n = t.n;
+    inner = svg(icon) + iconNum(n) + (ready ? '<span class="boss-node-signal" aria-hidden="true">!</span>' : '');
+    label += ' · ' + tr(ready ? 'ui.boss.node.ready' : 'ui.boss.node.dormant');
     return { cls, inner, n, label };
   }
   if (t.kind === 'door') {
@@ -393,48 +412,49 @@ function renderHud() {
   el.floorNum.textContent = String(S.floor);
   el.floorName.textContent = G.floorName(S.floor);
   el.floorSub.textContent = tr('ui.hud.depth', { n: S.floor });
-  const pct = Math.max(0, p.hp / p.maxHp);
+  const pct = Math.max(0, p.hp / G.maxHpOf(p));
   el.hpFill.style.transform = `scaleX(${pct})`;
-  el.hpText.textContent = `${p.hp} / ${p.maxHp}`;
-  paintCells(el.hpCells, p.hp, p.maxHp);
+  el.hpText.textContent = `${p.hp} / ${G.maxHpOf(p)}`;
+  paintCells(el.hpCells, p.hp, G.maxHpOf(p));
+  el.hpBar.classList.toggle('is-capped', G.maxHpOf(p) < p.maxHp);
+  el.hpBar.title = G.maxHpOf(p) < p.maxHp ? tr('ui.hud.hp.sanityCap', { cap: G.maxHpOf(p), base: p.maxHp }) : '';
   el.hpBar.classList.toggle('low', pct <= 0.3);
-  // 角斗士的翻倍要直接写进攻击读数，否则玩家得自己心算，预演也会对不上
+  // HUD 显示当前有效攻击；理智、遗物和职业都可能使它不同于基础攻击。
   const atkNow = G.atkOf(S);
   const defNow = G.defOf(S);
   el.atk.textContent = String(atkNow); el.def.textContent = String(defNow); el.gold.textContent = String(p.gold);
   const atkChip = el.atk.parentElement!;
   atkChip.classList.toggle('doubled', atkNow !== p.atk);
-  atkChip.title = atkNow !== p.atk ? tr('ui.hud.atk.double', { atk: atkNow, base: p.atk }) : '';
-  atkChip.setAttribute('aria-label', tr(atkNow !== p.atk ? 'ui.hud.atk.double' : 'ui.hud.atk', { atk: atkNow, base: p.atk }));
+  atkChip.title = atkNow !== p.atk ? tr('ui.hud.atk.modified', { atk: atkNow, base: p.atk }) : '';
+  atkChip.setAttribute('aria-label', tr(atkNow !== p.atk ? 'ui.hud.atk.modified' : 'ui.hud.atk', { atk: atkNow, base: p.atk }));
   // 祭坛借走的防御要让人看见「是借的」，否则玩家会以为永久亏了
   el.dollChip.hidden = !S.doll;
   if (S.doll) el.dollChip.setAttribute('aria-label', tr('ui.chip.doll.aria'));
   const sane = Number.isFinite(p.sanity) ? p.sanity : G.SANITY_START;
   const band = sanityBand(sane);
   el.sanityText.textContent = `${sane}/${S.sanityMax || G.SANITY_MAX}`;
-  el.sanityBtn.classList.remove('band-silent', 'band-sway', 'band-whisper', 'band-hear');
+  el.sanityBtn.classList.remove('band-silent', 'band-sway', 'band-whisper', 'band-hear', 'band-breakdown');
   el.sanityBtn.classList.add('band-' + band);
-  el.sanityBtn.setAttribute('aria-label', tr('ui.hud.sanity.aria', { n: sane }));
-  // 理智越低，边缘雾气逐层出现：灰雾 → 黑雾 → 血气
-  const fogG = Math.max(0, Math.min(1, (80 - sane) / 35));
-  const fogB = Math.max(0, Math.min(1, (55 - sane) / 30));
-  const fogR = Math.max(0, Math.min(1, (25 - sane) / 20));
+  el.sanityBtn.setAttribute('aria-label', tr('ui.hud.sanity.aria', { n: sane, max: S.sanityMax || G.SANITY_MAX }));
+  // 前景雾会从边缘向内压：先起灰雾，再叠黑雾，最后染红。恢复后逐层退潮。
   if (el.sanityFx) {
-    el.sanityFx.style.setProperty('--fog-g', fogG.toFixed(2));
-    el.sanityFx.style.setProperty('--fog-b', fogB.toFixed(2));
-    el.sanityFx.style.setProperty('--fog-r', fogR.toFixed(2));
-    // 波纹强度跟着档位走：清醒 0、动摇 0.25、低语 0.55、聆听 0.9
-    const wave = band === 'hear' ? 0.9 : band === 'whisper' ? 0.55 : band === 'sway' ? 0.25 : 0;
-    el.sanityFx.style.setProperty('--fog-wave', wave.toFixed(2));
+    el.sanityFx.hidden = false;
+    const fade = (start: number, span: number) => Math.max(0, Math.min(1, (start - sane) / span)).toFixed(2);
+    el.sanityFx.style.setProperty('--fog-g', fade(G.SANITY_VALOR, 35));
+    el.sanityFx.style.setProperty('--fog-b', fade(G.SANITY_PANIC, 48));
+    el.sanityFx.style.setProperty('--fog-r', fade(25, 25));
+    el.sanityFx.style.setProperty('--fog-wave', fade(G.SANITY_VALOR, 100));
   }
-  const detectorDown = band === 'hear';
+  const detectorDown = detectorOffInBand(band);
   el.board.classList.toggle('detector-down', detectorDown);
   if (lastSanityBand && lastSanityBand !== band) {
-    toast(tr('ui.toast.sanity.' + band), band === 'hear' || band === 'whisper' ? 'bad' : 'good');
-    fx.flash(band === 'hear' ? 'hurt' : 'magic');
-    if (band === 'hear' || lastSanityBand === 'hear') {
-      toast(tr(band === 'hear' ? 'ui.toast.detector.down' : 'ui.toast.detector.up'), band === 'hear' ? 'bad' : 'good');
-    }
+    const detectorChanged = detectorDown !== detectorOffInBand(lastSanityBand);
+    const notice = band === 'breakdown' ? 'ui.toast.sanity.breakdown'
+      : detectorChanged ? (detectorDown ? 'ui.toast.detector.down' : 'ui.toast.detector.up')
+      : lastSanityBand === 'breakdown' ? 'ui.toast.sanity.recover' : 'ui.toast.sanity.' + band;
+    const worsening = band === 'breakdown' || (lastSanityBand !== 'breakdown' && (detectorDown || band === 'whisper'));
+    toast(tr(notice), worsening ? 'bad' : 'good');
+    fx.flash(detectorDown && worsening ? 'hurt' : 'magic');
   }
   lastSanityBand = band;
   const sts: { id: string; icon: string; val: string | number; turns: number | null; name: string }[] = [];
@@ -629,7 +649,7 @@ function openTalentDraw() {
 function talentNote(s: GameState) {
   if (s.talent === 'gladiator') {
     const n = G.visibleMobs(s);
-    return tr(n === 1 ? 'ui.talent.note.gladiator.on' : 'ui.talent.note.gladiator.off', { n, atk: G.atkOf(s), base: s.player.atk });
+    return tr(n === 1 ? 'ui.talent.note.gladiator.on' : 'ui.talent.note.gladiator.off', { n, atk: G.atkOf(s), soloAtk: G.GLADIATOR_SOLO_ATK });
   }
   if (s.talent === 'brawler') {
     const done = s.stats.kills % G.BRAWLER_EVERY;
@@ -1118,6 +1138,9 @@ function consume(events: GameEvent[]) {
       }
       case 'deny': audio.play('deny'); break;
       case 'locked': audio.play('locked'); toast(tr(e.boss ? 'ui.toast.locked.boss' : 'ui.toast.locked'), 'bad'); break;
+      case 'bossWard': audio.play('deny'); toast(tr('ui.boss.node.blocked'), 'warn'); break;
+      case 'bossNodeLit': { const c = tileCenter(e.i); fx.magic(c.x, c.y); toast(tr('ui.boss.node.lit'), 'magic'); break; }
+      case 'bossNodeClear': { const c = tileCenter(e.i); fx.magic(c.x, c.y); break; }
       case 'blocked': audio.play('deny'); fx.shake(el.board); fx.haptic('light'); toast(tr('ui.toast.lethal'), 'bad'); break;
       case 'chord': audio.play('open'); fx.haptic('medium'); break;
       case 'chordHint': {
@@ -1345,7 +1368,7 @@ function openCombat(i: number) {
   const t = S.tiles[i], m = t && t.mob, p = S.player;
   if (!t || !m || m.hp <= 0) { hideCombatPop(); return; }
   const f = G.previewStrike(S, i);
-  const totalTake = f.statusDamage + f.take;
+  const totalTake = f.statusDamage + f.take + f.capLoss;
   const totalAbsorb = f.statusAbsorb + f.absorb;
   const forced = S.forcedCombat === i;
   const tag = t.kind === 'boss' ? tr('ui.combat.tag.boss')
@@ -1381,12 +1404,17 @@ function openCombat(i: number) {
     }
     return `<span class="cpop-cells">${out}</span>`;
   };
-  const act = f.doomLethal ? 'ui.combat.attack.doom' : f.lethal && !forced ? 'ui.combat.attack.lethal' : 'ui.combat.attack';
+  const act = f.warded ? 'ui.boss.node.actionLocked' : f.doomLethal ? 'ui.combat.attack.doom' : f.lethal && !forced ? 'ui.combat.attack.lethal' : 'ui.combat.attack';
   // 击杀掉落：并进标题行，不再单独占一行
   const drop = t.kind === 'elite' ? tr('ui.combat.trait.elite')
     : t.kind === 'mini' ? tr('ui.combat.trait.mini')
       : t.kind === 'boss' ? (m.finalBoss ? '' : tr('ui.combat.trait.boss'))
         : t.summoned ? tr('ui.combat.trait.summoned') : '';
+  const nodes = m.boss ? S.tiles.filter(v => v.kind === 'bossNode') : [];
+  const activeNode = nodes.find(v => G.bossNodeReady(S, v));
+  const upcoming = activeNode ?? nodes[0];
+  const arenaHint = upcoming ? tr('ui.boss.node.hint.' + upcoming.bossNode)
+    : m.id === 'totemColossus' && S.tiles.some(v => v.kind.startsWith('totem') && !v.used) ? tr('ui.boss.node.hint.totemColossus') : '';
   const auraNote = m.aura ? tr('ui.combat.aura', { atk: m.aura.atk, def: m.aura.def }) : '';
   const statChip = (icon: string, label: string, val: string | number) => `<span class="cpop-stat">${svg(icon)}<i>${label}</i><b>${val}</b></span>`;
   const saneNow = Number.isFinite(p.sanity) ? p.sanity : G.SANITY_START;
@@ -1408,10 +1436,10 @@ function openCombat(i: number) {
       ${m.poison ? `<span class="cpop-drop poison">${tr('ui.combat.trait.poison', { n: m.poison })}</span>` : ''}
       ${forced ? '' : `<button class="cpop-x" data-sheet="close" aria-label="${tr('ui.btn.close')}">×</button>`}
     </div>
-    <div class="cpop-hprow" data-side="you" data-max="${p.maxHp}">
+    <div class="cpop-hprow" data-side="you" data-max="${G.maxHpOf(p)}">
       <span class="who">${tr('ui.combat.me')}</span>
-      ${cellRow(p.hp, p.maxHp, totalTake)}
-      <span class="num">${p.hp}/${p.maxHp}${p.shield > 0 ? `<i class="sh">${tr('ui.combat.shield', { n: p.shield })}</i>` : ''}</span>
+      ${cellRow(p.hp, G.maxHpOf(p), totalTake)}
+      <span class="num">${p.hp}/${G.maxHpOf(p)}${p.shield > 0 ? `<i class="sh">${tr('ui.combat.shield', { n: p.shield })}</i>` : ''}</span>
     </div>
     <div class="cpop-hprow" data-side="foe" data-max="${m.maxHp}">
       <span class="who">${tr('ui.combat.foe')}</span>
@@ -1428,13 +1456,15 @@ function openCombat(i: number) {
     ${heartSkill ? `<p class="cpop-warn heart">${heartSkill}</p>` : ''}
     ${f.reflect > 0 ? `<p class="cpop-warn heart">${tr('ui.combat.heart.reflect', { n: f.reflect })}</p>` : ''}
     ${f.doomLethal ? `<p class="cpop-warn heart">${tr('ui.combat.once.doom', { hp: p.hp })}</p>` : ''}
+    ${f.capLoss > 0 ? `<p class="cpop-warn">${tr('ui.combat.sanityCapLoss', { n: f.capLoss })}</p>` : ''}
     ${totalAbsorb > 0 ? `<p class="cpop-warn shield">${tr('ui.combat.shield.absorb', { n: totalAbsorb })}</p>` : ''}
     ${f.lethal && !forced && !f.doomLethal ? `<p class="cpop-warn">${tr('ui.combat.once.lethal', { take: f.take, hp: p.hp })}</p>` : ''}
     ${auraNote ? `<p class="cpop-warn">${auraNote}</p>` : ''}
+    ${arenaHint ? `<p class="cpop-warn heart">${arenaHint}</p>` : ''}
     ${ambushNote ? `<p class="cpop-warn">${ambushNote}</p>` : ''}
     ${f.revive ? `<p class="cpop-warn">${tr('ui.combat.once.revive', { hp: m.reviveHp, take: f.take })}</p>` : ''}
     <div class="cpop-acts">
-      <button class="cpop-act ${f.lethal && !forced ? 'danger' : 'go'}" data-sheet="attack" data-i="${i}">${svg('sword')}<span>${tr(act)}</span></button>
+      <button class="cpop-act ${f.warded || f.lethal && !forced ? 'danger' : 'go'}" data-sheet="attack" data-i="${i}">${svg('sword')}<span>${tr(act)}</span></button>
       ${p.bombs > 0 ? `<button class="cpop-act" data-sheet="bomb" data-i="${i}">${svg('bomb')}<b>${p.bombs}</b></button>` : ''}
     </div>`;
   el.combatPop.hidden = false;
@@ -1596,7 +1626,7 @@ function openEvent(i: number) {
   }
   const statline = kind === 'shrine'
     // 旗数上限的加成记在局（S.flagBonus）上，不在 S.player 上——这里取错对象就会显示 undefined
-    ? `<div class="statline">${tr('ui.event.stat.atk')} <b>${p.atk}</b> · ${tr('ui.event.stat.def')} <b>${p.def}</b> · ${tr('ui.event.stat.hp')} <b>${p.maxHp}</b> · ${tr('ui.event.stat.flag')} <b>${Math.min(G.FLAG_BONUS_CAP, S.flagBonus || 0)}/${G.FLAG_BONUS_CAP}</b></div>`
+    ? `<div class="statline">${tr('ui.event.stat.atk')} <b>${p.atk}</b> · ${tr('ui.event.stat.def')} <b>${p.def}</b> · ${tr('ui.event.stat.hp')} <b>${G.maxHpOf(p)}</b> · ${tr('ui.event.stat.flag')} <b>${Math.min(G.FLAG_BONUS_CAP, S.flagBonus || 0)}/${G.FLAG_BONUS_CAP}</b></div>`
     : '';
   // 有货但一件都买不起：告诉玩家这是「钱不够」而不是「商店没东西」。
   const hint = anyAffordable || !anyForSale ? '' : `<p class="shop-hint">${tr('ui.shop.poor')}</p>`;
@@ -1724,7 +1754,7 @@ function openBox(i: number) {
     ? `<p class="box-desc">${tr('ui.box.empty')}</p>
        ${got.length ? `<p class="box-got">${tr('ui.box.got', { name: got.join('、') })}</p>` : ''}`
     : `<p class="box-desc">${tr('ui.box.desc')}</p>
-       <div class="statline">${tr('ui.event.stat.hp')} <b>${p.hp}/${p.maxHp}</b> · ${tr('ui.event.stat.atk')} <b>${p.atk}</b> · ${tr('ui.event.stat.def')} <b>${p.def}</b></div>
+       <div class="statline">${tr('ui.event.stat.hp')} <b>${p.hp}/${G.maxHpOf(p)}</b> · ${tr('ui.event.stat.atk')} <b>${p.atk}</b> · ${tr('ui.event.stat.def')} <b>${p.def}</b></div>
        ${got.length ? `<p class="box-got">${tr('ui.box.got', { name: got.join('、') })}</p>` : ''}
        <button class="opt ${canReach ? '' : 'is-off'}" data-sheet="box" data-i="${i}" data-action="reach" ${canReach ? '' : 'disabled'}>
          <span class="opt-ic">${svg('hand')}</span>
@@ -1759,10 +1789,10 @@ function openSanityInfo() {
   const p = S.player;
   const sane = Number.isFinite(p.sanity) ? p.sanity : G.SANITY_START;
   const band = sanityBand(sane);
-  const rows = ['silent', 'sway', 'whisper', 'hear'].map((id) => `
+  const rows = ['silent', 'sway', 'whisper', 'hear', 'breakdown'].map((id) => `
     <div class="sanity-stage${id === band ? ' is-now' : ''}">
       <div class="ss-head"><b>${tr('ui.sanity.stage.' + id + '.name')}</b><span>${tr('ui.sanity.stage.' + id + '.range')}</span></div>
-      <p>${tr('ui.sanity.stage.' + id + '.desc')}</p>
+      <p>${tr('ui.sanity.stage.' + id + '.desc', SANITY_DESCRIPTION)}</p>
     </div>`).join('');
   openSheet('info', `
     <div class="sheet-head">
@@ -1929,7 +1959,7 @@ function openConsumables(keep = false) {
   const rows = defs.map((it) => {
     const sel = consSel === it.id;
     const n = it.n;
-    const hint = it.id === 'potion' && p.hp >= p.maxHp ? tr('ui.cons.hint.full')
+    const hint = it.id === 'potion' && p.hp >= G.maxHpOf(p) ? tr('ui.cons.hint.full')
       : it.id === 'antidote' && !p.poison ? tr('ui.cons.hint.nopoison')
         : it.id === 'magic' ? tr('ui.cons.hint.magic')
           : it.id === 'bomb' ? tr('ui.cons.hint.bomb')
@@ -1955,7 +1985,7 @@ function useConsumable(id: string) {
   const p = S.player;
   if (id === 'potion') {
     if (p.potions <= 0) { audio.play('deny'); toast(tr('log.no.potion'), 'bad'); return; }
-    if (p.hp >= p.maxHp) { audio.play('deny'); toast(tr('ui.cons.hint.full'), 'bad'); return; }
+    if (p.hp >= G.maxHpOf(p)) { audio.play('deny'); toast(tr('ui.cons.hint.full'), 'bad'); return; }
     const evs = G.usePotion(S);
     if (!presentAction(evs)) return;
     consSel = null;
@@ -2057,7 +2087,7 @@ function openHelp() {
     bombDmg: G.BOMB_DAMAGE, powderDmg: G.RELIC_POWDER_DMG, forgeDmg: G.RELIC_FORGE_GROW,
     reroll: G.RELIC_REROLL_BASE, rerollStep: G.RELIC_REROLL_STEP,
     lvReroll: G.LEVEL_REROLL_BASE, lvRerollStep: G.LEVEL_REROLL_STEP,
-    every: G.BRAWLER_EVERY, hp: G.BRAWLER_HP, def: G.BRAWLER_DEF, atk: G.BRAWLER_ATK, heal: G.BRAWLER_HEAL,
+    soloAtk: G.GLADIATOR_SOLO_ATK, every: G.BRAWLER_EVERY, hp: G.BRAWLER_HP, def: G.BRAWLER_DEF, atk: G.BRAWLER_ATK, heal: G.BRAWLER_HEAL,
     chestPct: Math.round(G.CHEST_FIND_CHANCE * 100),
     healerHeal: G.HEALER_POTION_HEAL, healerHp: G.HEALER_POTION_MAXHP,
     wallMin: G.WALL_MIN_FLOOR, wallCount: G.WALL_MIN, wallCountMax: G.WALL_MAX,
@@ -2095,7 +2125,7 @@ function openHelp() {
       <p class="help-p">${tr('ui.help.combat.p', P)}</p>
       <p class="help-p">${tr('ui.help.combat.bomb', P)}</p>
       <p class="help-p">${tr('ui.help.combat.shield', P)}</p>
-      <p class="help-p"><b>${tr('ui.help.mind.h')}</b> ${tr('ui.help.mind.p')}</p>
+      <p class="help-p"><b>${tr('ui.help.mind.h')}</b> ${tr('ui.help.mind.p', SANITY_DESCRIPTION)}</p>
     </div>
     <div class="help-sec">
       <h3 class="help-h">${tr('ui.help.level.h')}</h3>
@@ -2540,12 +2570,12 @@ function onActionClick(e: MouseEvent) {
       const f = G.previewStrike(S, i);
       // 必死的一击直接交给 blocked 反馈
       if (f.blocked) { apply(G.strike(S, i)); break; }
-      const snap = { i, mob: t.mob.hp, me: S.player.hp, mobMax: t.mob.maxHp, meMax: S.player.maxHp };
+      const snap = { i, mob: t.mob.hp, me: S.player.hp, mobMax: t.mob.maxHp, meMax: G.maxHpOf(S.player) };
       const evs = G.strike(S, i);
       const dead = !t.mob || t.mob.hp <= 0;
       if (dead || S.status !== 'playing') { forceClose(); hideCombatPop(); }
       apply(evs, { keepSheet: true });
-      if (!dead && S.status === 'playing' && sheetKind === 'combat') playExchangeFx({ ...f, take: f.take + f.statusDamage }, snap);
+      if (!dead && S.status === 'playing' && sheetKind === 'combat') playExchangeFx({ ...f, take: f.take + f.statusDamage + f.capLoss }, snap);
       break;
     }
     case 'bomb': { const i = +b.dataset.i!; forceClose(); hideCombatPop(); G.setMode(S, 'bomb'); apply(G.tapTile(S, i)); break; }

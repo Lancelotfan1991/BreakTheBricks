@@ -74,7 +74,8 @@ test('每层实体数量符合规划，且阶梯/守卫/龙王存在', () => {
       assert.equal(find(s, 'hut').length, p.hut ? 1 : 0);
       assert.equal(find(s, 'library').length, p.library ? 1 : 0);
       assert.equal(find(s, 'crack').length, p.crack ? 1 : 0);
-      const specials = p.walls + p.totemTypes.length + (p.door ? 1 : 0) + (p.event ? 1 : 0)
+      assert.equal(find(s, 'bossNode').length, f === 30 ? 1 : f === 40 ? 2 : 0);
+      const specials = find(s, 'bossNode').length + p.walls + p.totemTypes.length + (p.door ? 1 : 0) + (p.event ? 1 : 0)
         + (p.wheel ? 1 : 0) + (p.sacrifice ? 1 : 0) + (p.hut ? 1 : 0)
         + (p.library ? 1 : 0) + (p.crack ? 1 : 0);
       assert.equal(occupied, p.monsters + p.traps + p.chests + p.drops + p.elite + p.boss + p.mini + p.stairs + p.altar + specials);
@@ -1446,10 +1447,75 @@ test('理智：偷袭大量扣、受伤少量扣，低理智会降攻防', () =>
   assert.equal(G.sanityState(s), 'panic');
   const base = s.player.atk;
   assert.equal(G.atkOf(s), Math.max(1, base - 1), '恐慌攻击 −1');
-  s.player.sanity = 19;
+  s.player.def = 4;
+  G.loseSanity(s, 40, []);
+  assert.equal(s.player.sanity, 19);
   assert.equal(G.sanityState(s), 'despair');
   assert.equal(G.atkOf(s), Math.max(1, base - 2), '绝望攻击再 −1');
   assert.equal(G.defOf(s), Math.max(0, s.player.def - 1), '绝望防御 −1');
+});
+
+test('理智归零：进入崩溃但不死亡，攻防惩罚可叠加破防并随理智恢复', () => {
+  const s = arena();
+  const p = s.player;
+  Object.assign(p, { atk: 10, def: 8, hp: 30, maxHp: 30, sanity: 1 });
+  G.applyDefBreak(s);
+  const out = [];
+  G.loseSanity(s, 10, out);
+  assert.equal(p.sanity, 0);
+  assert.equal(s.status, 'playing');
+  assert.equal(s.ending, null);
+  assert.equal(p.maxHp, 30, '永久上限不变');
+  assert.equal(G.maxHpOf(p), 21, '崩溃有效上限降低 30%');
+  assert.equal(p.hp, 21);
+  assert.deepEqual(out.map(e => e.type), ['sanity']);
+  assert.equal(G.sanityState(s), 'breakdown');
+  assert.equal(G.atkOf(s), 6);
+  assert.equal(G.defOf(s), 4, '崩溃防御 −3，与破防 −1 叠加');
+  G.loseSanity(s, 10, out);
+  assert.equal(out.length, 1, '持续在 0 不重复触发状态，也不产生伤害');
+
+  const loaded = G.deserialize(G.serialize(s));
+  assert.ok(loaded);
+  assert.equal(G.sanityState(loaded), 'breakdown');
+  assert.equal(G.defOf(loaded), 4, '继续游戏时重建惩罚');
+  G.gainSanity(loaded, 1, []);
+  assert.equal(G.sanityState(loaded), 'despair');
+  assert.equal(G.atkOf(loaded), 8);
+  assert.equal(G.defOf(loaded), 6);
+  assert.equal(G.maxHpOf(loaded.player), 26);
+  assert.equal(loaded.player.hp, 21, '脱离崩溃只恢复上限，不回填生命');
+  G.gainSanity(loaded, 19, []);
+  assert.equal(G.sanityState(loaded), 'panic');
+  assert.equal(G.defOf(loaded), 7, '离开绝望后只保留原有破防');
+  assert.equal(G.maxHpOf(loaded.player), 30);
+  assert.equal(loaded.player.hp, 21);
+});
+
+test('崩溃时仍能出手并下楼，降攻防进入实战预演，生命归零仍结算失败', () => {
+  const s = arena();
+  const t = putMob(s, 0, { hp: 25, atk: 7 });
+  t.revealed = true;
+  Object.assign(s.player, { atk: 10, def: 8, hp: 30, maxHp: 30, sanity: 1 });
+  G.loseSanity(s, 1, []);
+  const f = G.previewStrike(s, 0);
+  assert.equal(f.deal, 6);
+  assert.equal(f.take, 2);
+  G.strike(s, 0);
+  assert.equal(t.mob.hp, 19);
+  assert.equal(s.player.hp, G.maxHpOf(s.player) - f.take);
+  s.stairsFound = true;
+  assert.ok(G.tryDescend(s).some(e => e.type === 'descend'));
+  assert.equal(s.floor, 2);
+  assert.equal(s.player.sanity, 0);
+
+  s.player.hp = 1;
+  G.applyPoison(s, 1);
+  const events = [];
+  G.tickStatuses(s, events);
+  assert.equal(s.ending, 'failure');
+  assert.equal(s.deathCause, 'poison');
+  assert.ok(events.some(e => e.type === 'death'));
 });
 
 test('状态：燃烧可被护盾吸收，中毒无视护盾，解毒药剂清除', () => {
@@ -3380,20 +3446,19 @@ test('逐击：预演和实际都先结算灼烧、剧毒和到期的破甲', ()
   assert.equal(out.find((e) => e.type === 'combat').deal, f.deal);
 });
 
-test('流血匣子：理智耗尽后不发奖、不推进、不交付残钥柄', () => {
+test('流血匣子：理智归零仍完成交易并交付这一层的残钥柄', () => {
   const s = arena();
   const t = s.tiles[0];
   t.kind = 'sacrifice'; t.revealed = true;
   s.keyHandleFloor = s.floor; s.keyHandleKind = 'sacrifice';
   Object.assign(s.player, { hp: 40, maxHp: 40, sanity: 3 });
-  const gold = s.player.gold;
   const out = G.boxChoose(s, 0, 'reach');
-  assert.equal(s.ending, 'failure');
-  assert.equal(out.filter((e) => e.type === 'death').length, 1);
-  assert.ok(!out.some((e) => ['boxReach', 'relicGain', 'keyPart'].includes(e.type)));
-  assert.equal(s.box.stage, 0);
-  assert.equal(s.player.gold, gold);
-  assert.equal(s.keyHandle, false);
+  assert.equal(s.status, 'playing');
+  assert.equal(G.sanityState(s), 'breakdown');
+  assert.ok(!out.some(e => e.type === 'death'));
+  for (const type of ['boxReach', 'relicGain', 'keyPart']) assert.ok(out.some(e => e.type === type));
+  assert.equal(s.box.stage, 1);
+  assert.equal(s.keyHandle, true);
 });
 
 test('逐击：墓园的复活在逐击里也是先站起来再还手', () => {
@@ -3987,7 +4052,134 @@ test('30/40 层阶梯：自动玩家无条件时返程、有条件时深入', ()
   assert.equal(e.status, 'playing');
 });
 
-test('结局：第 50 层击败大地心脏进入完美结局，理智归零进入失败结局', () => {
+function arenaBossTest(floor, theme = null) {
+  const s = G.createRun('normal', 170001);
+  s.actThemes[G.actOf(floor)] = theme;
+  atFloor(s, floor);
+  Object.assign(s.player, { hp: 80, maxHp: 100, atk: 200, def: 25, bombs: 4, sanity: 0 });
+  G.syncStatus(s);
+  return { s, boss: find(s, 'boss')[0] };
+}
+
+test('反击压过理智阈值时，单击预演同时计入上限截断', () => {
+  const s = arena();
+  const t = putMob(s, 0, { hp: 30, atk: 1, def: 1 });
+  t.revealed = true;
+  Object.assign(s.player, { hp: 30, maxHp: 30, sanity: 20, def: 0 });
+  G.syncStatus(s);
+  const f = G.previewStrike(s, t.i);
+  assert.equal(f.take, 1);
+  assert.equal(f.capLoss, 3);
+  G.strike(s, t.i);
+  assert.equal(s.player.sanity, 19);
+  assert.equal(s.player.hp, 30 - f.take - f.capLoss);
+});
+
+test('低理智的有效上限约束使用药水与永久成长；恢复理智不会额外回血', () => {
+  const s = G.createRun('normal', 7);
+  Object.assign(s.player, { hp: 99, maxHp: 100, sanity: 20, gold: 999 });
+  G.loseSanity(s, 1, []);
+  assert.equal(G.maxHpOf(s.player), 85);
+  assert.equal(s.player.hp, 85);
+  const potions = s.player.potions;
+  assert.deepEqual(G.usePotion(s), []);
+  assert.equal(s.player.potions, potions, '当前有效上限已满，不浪费药水');
+  G.buy(s, 'elixir');
+  const permanent = 100 + G.SHOP_ELIXIR_HP;
+  assert.equal(s.player.maxHp, permanent);
+  assert.equal(s.player.hp, G.maxHpOf(s.player), '精粹只恢复到有效上限');
+  G.gainSanity(s, 1, []);
+  assert.equal(G.maxHpOf(s.player), permanent);
+  assert.equal(s.player.hp, permanent - Math.floor(permanent * 0.15));
+  assert.equal(G.maxHpOf({ maxHp: 1, sanity: 0 }), 1);
+});
+
+test('40 层：零理智也能解锁两道可见锁楔；普攻、炸弹和整场接口均不能越过封锁', () => {
+  const { s, boss } = arenaBossTest(40);
+  const outer = s.tiles.find(t => t.bossNode === 'outerSeal');
+  const inner = s.tiles.find(t => t.bossNode === 'innerSeal');
+  assert.ok(outer.revealed && inner.revealed);
+  assert.equal(G.bossNodeReady(s, outer), true);
+  assert.equal(G.bossNodeReady(s, inner), false);
+  assert.equal(G.previewStrike(s, boss.i).warded, true);
+  const before = s.stats.turns;
+  assert.ok(G.attack(s, boss.i).some(e => e.type === 'bossWard'));
+  G.setMode(s, 'bomb');
+  assert.ok(G.tapTile(s, boss.i).some(e => e.type === 'bossWard'));
+  assert.equal(s.player.bombs, 4);
+  assert.equal(s.stats.turns, before);
+  G.setMode(s, 'explore');
+  G.tapTile(s, outer.i);
+  assert.ok(s.player.defBreak, '徒手拆锁会破防');
+  const half = Math.ceil(boss.mob.maxHp / 2);
+  assert.equal(G.previewStrike(s, boss.i).deal, boss.mob.hp - half);
+  assert.equal(G.previewStrike(s, boss.i).kill, false);
+  G.strike(s, boss.i);
+  assert.equal(boss.mob.hp, half, '过量伤害不穿过内锁');
+  assert.equal(G.bossNodeReady(s, inner), true);
+  assert.equal(G.previewStrike(s, boss.i).warded, true);
+  const restored = G.deserialize(G.serialize(s));
+  assert.ok(restored && G.previewStrike(restored, boss.i).warded, '续局保留半血锁楔与零理智');
+  G.setMode(s, 'bomb');
+  G.tapTile(s, inner.i);
+  assert.equal(s.player.bombs, 3);
+  assert.equal(G.previewStrike(s, boss.i).warded, false);
+  assert.ok(G.strike(s, boss.i).some(e => e.type === 'bossDown'));
+  assert.equal(s.bossDown, true);
+});
+
+test('30 层：同一个半血破绽按主题产生不同的徒手代价', () => {
+  for (const [theme, key] of [['inferno', 'riftHeat'], ['totem', 'riftTotem'], ['grave', 'riftGrave']]) {
+    const { s, boss } = arenaBossTest(30, theme);
+    const node = s.tiles.find(t => t.bossNode === key);
+    assert.ok(node?.revealed);
+    assert.equal(boss.mob.poison, 4);
+    assert.equal(G.bossNodeReady(s, node), false);
+    assert.ok(G.strike(s, boss.i).some(e => e.type === 'bossNodeLit'));
+    assert.equal(boss.mob.hp, 30);
+    assert.equal(G.previewStrike(s, boss.i).warded, true);
+    G.tapTile(s, node.i);
+    assert.equal(G.previewStrike(s, boss.i).warded, false);
+    if (theme === 'inferno') assert.equal(s.player.burn.dmg, 4);
+    if (theme === 'totem') assert.ok(s.player.defBreak);
+    if (theme === 'grave') { assert.equal(s.player.scrolls, 0); assert.equal(boss.mob.reviveHp, 0); }
+  }
+});
+
+test('30 层墓园：炸掉墓锚仍有复活；反震清空第一管血也必须复活', () => {
+  const { s, boss } = arenaBossTest(30, 'grave');
+  const anchor = s.tiles.find(t => t.bossNode === 'riftGrave');
+  G.strike(s, boss.i);
+  G.setMode(s, 'bomb');
+  G.tapTile(s, anchor.i);
+  assert.equal(boss.mob.reviveHp, 30);
+  s.player.atk = boss.mob.hp + boss.mob.def + G.SANITY_BREAKDOWN_ATK_PENALTY - 1;
+  s.player.thorns = 1;
+  const f = G.previewStrike(s, boss.i);
+  assert.equal(f.deal, boss.mob.hp - 1);
+  assert.equal(f.thornsKill, false, '反震只能打掉第一管');
+  const events = G.strike(s, boss.i);
+  assert.ok(events.some(e => e.type === 'revive'));
+  assert.ok(!events.some(e => e.type === 'bossDown'));
+  assert.equal(boss.mob.hp, 30);
+  assert.equal(boss.mob.revived, true);
+});
+
+test('20 层：图腾巨像保留三座图腾；熔炉路线可避开热浪，也能带着灼烧抢攻', () => {
+  const totem = arenaBossTest(20, 'totem');
+  assert.equal(totem.s.tiles.filter(t => t.kind.startsWith('totem')).length, 3);
+  const rush = arenaBossTest(20, 'inferno');
+  assert.equal(rush.s.tiles.filter(t => t.fire).length >= 2, true);
+  assert.ok(G.strike(rush.s, rush.boss.i).some(e => e.type === 'bossDown'));
+  assert.equal(rush.s.player.burn.dmg, 3, '即使一击击败，存活熔炉也会喷出热浪');
+  const prepared = arenaBossTest(20, 'inferno');
+  G.tapTile(prepared.s, prepared.s.tiles.find(t => t.bossNode === 'furnace').i);
+  assert.ok(!prepared.s.tiles.some(t => t.fire));
+  G.strike(prepared.s, prepared.boss.i);
+  assert.equal(prepared.s.player.burn, null);
+});
+
+test('结局：第 50 层击败大地心脏进入完美结局', () => {
   const s = G.createRun('normal', 714);
   s.floor = 50; G.buildFloor(s); G.ensureBoard(s, 30);
   const boss = find(s, 'boss')[0];
@@ -3999,14 +4191,6 @@ test('结局：第 50 层击败大地心脏进入完美结局，理智归零进�
   assert.equal(s.status, 'won');
   assert.equal(s.ending, 'perfect');
 
-  const d = G.createRun('normal', 715);
-  d.player.sanity = 5;
-  const out = [];
-  G.loseSanity(d, 10, out);
-  assert.equal(d.status, 'dead');
-  assert.equal(d.ending, 'failure');
-  assert.equal(d.deathCause, 'sanity');
-  assert.ok(out.some((e) => e.type === 'death'));
 });
 
 

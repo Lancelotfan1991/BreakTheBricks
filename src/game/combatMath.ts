@@ -145,9 +145,10 @@ export function forecast(p: CombatPlayer, mob: CombatMob, atk: number = p.atk): 
   return { heart: false, deal, rawDeal: deal, rounds, counters, take, absorb, lethal: take >= p.hp, perHit, reviveHp,
     reflect: 0, counterHp: 0, kill: false, revive: false, doomLethal: false, doomAfter: 0, heal: 0, grow: 0, phase: 'normal', thorns: T, thornsKill: false, mobAfter: 0 };
 }
-export function forecastOnce(p: CombatPlayer, mob: CombatMob, atk: number = p.atk): ForecastResult {
+export function forecastOnce(p: CombatPlayer, mob: CombatMob, atk: number = p.atk, damageCap = Infinity): ForecastResult {
   if (mob && mob.finalBoss) return heartForecastOnce(p, mob, atk);
-  const deal = hitDamage(atk, mob.def) + (mob.elite || mob.boss || mob.mini ? (p.eliteAtkBonus || 0) : 0);
+  const rawDeal = hitDamage(atk, mob.def) + (mob.elite || mob.boss || mob.mini ? (p.eliteAtkBonus || 0) : 0);
+  const deal = Math.min(rawDeal, damageCap);
   const reviveHp = mob.reviveHp && !mob.revived ? mob.reviveHp : 0;
   const kill = deal >= mob.hp && !reviveHp;
   const revive = deal >= mob.hp && !!reviveHp;
@@ -157,7 +158,8 @@ export function forecastOnce(p: CombatPlayer, mob: CombatMob, atk: number = p.at
   const absorb = Math.min(Math.max(0, p.shield || 0), raw);
   const take = raw - absorb;
   const mobAfter = kill ? 0 : revive ? reviveHp : Math.max(1, mob.hp - deal);
-  const thorns = kill ? 0 : p.thorns;
-  return { heart: false, deal, rawDeal: deal, rounds: 1, counters: kill ? 0 : 1, take, absorb, kill, revive, lethal: take >= p.hp, perHit, thorns, thornsKill: thorns > 0 && thorns >= mobAfter, mobAfter, reviveHp,
+  const thorns = kill ? 0 : Math.min(p.thorns, Math.max(0, damageCap - deal));
+  const thornsDown = thorns > 0 && thorns >= mobAfter;
+  return { heart: false, deal, rawDeal, rounds: 1, counters: kill ? 0 : 1, take, absorb, kill, revive, lethal: take >= p.hp, perHit, thorns, thornsKill: thornsDown && (!reviveHp || revive), mobAfter, reviveHp,
     reflect: 0, counterHp: take, doomLethal: false, doomAfter: 0, heal: 0, grow: 0, phase: 'normal' };
 }
