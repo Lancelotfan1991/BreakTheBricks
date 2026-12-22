@@ -1,4 +1,4 @@
-import type { ShopKind, RemainsKind, EventKind, ShopItemId, WheelOutcome, BoxStage, RemainsLoot, AltarOption, Rarity } from '../types.js';
+import type { ShopKind, RemainsKind, EventKind, ShopItemId, WheelOutcome, BoxStage, RemainsLoot, AltarOption, RelicRarity } from '../types.js';
 export const SHOP_KINDS: ShopKind[] = ['shopSupply', 'shopRelic', 'shrine'];
 export const REMAINS_KINDS: RemainsKind[] = ['corpse', 'bones', 'tomb'];
 export const EVENT_KINDS: EventKind[] = [...SHOP_KINDS, ...REMAINS_KINDS];
@@ -63,18 +63,18 @@ export const REMAINS_LOOT: Record<RemainsKind, RemainsLoot[]> = {
 };
 
 export const SHOP: { id: ShopItemId; icon: string; base: number }[] = [
-  { id: 'potion', icon: 'potion', base: 10 },
+  { id: 'potion', icon: 'potion', base: 14 },
   { id: 'whet', icon: 'sword', base: 20 },
   { id: 'plate', icon: 'shield', base: 20 },
   { id: 'elixir', icon: 'flask', base: 20 },
   { id: 'pouch', icon: 'flag', base: 20 },
-  { id: 'scroll', icon: 'scroll', base: 10 },
-  { id: 'bomb', icon: 'bomb', base: 10 },
-  { id: 'shield', icon: 'shield', base: 10 },
-  { id: 'antidote', icon: 'flask', base: 10 },
+  { id: 'scroll', icon: 'scroll', base: 14 },
+  { id: 'bomb', icon: 'bomb', base: 14 },
+  { id: 'shield', icon: 'shield', base: 14 },
+  { id: 'antidote', icon: 'flask', base: 14 },
 ];
 // 遗物按品级定价：遗物商店会亮出具体一件，购买前就知道品级与价格。
-export const RELIC_PRICE: Record<Rarity, number> = { common: 25, rare: 35, epic: 50 };
+export const RELIC_PRICE: Record<RelicRarity, number> = { common: 45, rare: 70, epic: 105, legendary: 165 };
 
 export const EVENT_ROLL: [EventKind, number][] = [
   ['shopSupply', 10],

@@ -57,10 +57,10 @@ export const BOSSES: Record<Region, BossDef> = {
   totem: { id: 'totemColossus', icon: 'totem', race: 'construct', hp: 1, atk: 1, def: 0 },
   grave: { id: 'graveLord', icon: 'skull', race: 'undead', hp: 1, atk: 1, def: 0 },
 };
-// 30/40 层是新章的占位首领，真正机制留到后续内容期。
+// 30/40 层主线关底基准（普通难度），与各自的场地机关配合。
 export const SPECIAL_BOSSES: Record<number, BossDef> = {
-  30: { id: 'abyssSovereign', icon: 'dragon', race: 'elemental', hp: 60, atk: 18, def: 3, xp: 12, gold: 80 },
-  40: { id: 'gatekeeper', icon: 'guardian', race: 'construct', hp: 75, atk: 20, def: 4, xp: 14, gold: 100 },
+  30: { id: 'abyssSovereign', icon: 'dragon', race: 'elemental', hp: 108, atk: 21, def: 5, xp: 12, gold: 80 },
+  40: { id: 'gatekeeper', icon: 'guardian', race: 'construct', hp: 144, atk: 24, def: 7, xp: 14, gold: 100 },
 };
 
 // 怪物技能值：着火/剧毒的初始强度由怪种决定，不再用全局固定数。

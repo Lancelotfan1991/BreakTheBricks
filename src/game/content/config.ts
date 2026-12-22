@@ -14,8 +14,8 @@ export const difficultyTag = (d: { id: string }): string => tr('difficulty.' + d
 
 export const BAL = {
   // 怪物强度只由深度决定，不读取玩家面板：加血加防就是纯收益，不会把敌人一起喂大。
-  // 前 8 层保持平缓曲线，之后用二次项追赶玩家的成长速度。
-  mobHp: 2.2, mobHpF: 0.45, mobHpQ: 0.6,
+  // 前 18 层保留旧曲线，之后切到缓坡，普通怪不再反超关底血量。
+  mobHp: 2.2, mobHpF: 0.45, mobHpQ: 0.6, mobHpBend: 5, mobHpLateF: 1.4, mobHpLateQ: 0.035,
   mobAtk: 0.9, mobAtkF: 0.12, mobAtkQ: 0.03,
   lvXp: 6, lvXpF: 3, lvHp: 1, lvAtk: 1, lvAtkEvery: 3, lvDefEvery: 8,
   potionPct: 0.3, prayPct: 0.45, descendPct: 0.05,

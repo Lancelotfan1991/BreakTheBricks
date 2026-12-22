@@ -7,7 +7,7 @@ export function visibleMobs(s: { tiles: { revealed: boolean; mob?: { hp: number 
   return s.tiles.filter((t) => t.revealed && t.mob && t.mob.hp > 0).length;
 }
 export const MINI_PIERCE = 0.7;
-export const mobPierce = (m?: { mini?: boolean } | null): number => (m && m.mini ? MINI_PIERCE : 0);
+export const mobPierce = (m?: Pick<MobAttack, 'mini' | 'armorPierce'> | null): number => m?.armorPierce ?? (m?.mini ? MINI_PIERCE : 0);
 export const incoming = (p: CombatPlayer, m: MobAttack): number => hitDamage(m.atk, Math.floor(Math.max(0, (p.def || 0) - (p.defPenalty || 0)) * (1 - mobPierce(m))));
 
 export function ambushDamage(p: CombatPlayer, mob: CombatMob): number {
@@ -26,16 +26,23 @@ export function heartStageMob(base: CombatMob, phase: HeartPhaseId): CombatMob {
     hp: cfg.hp, maxHp: cfg.hp, atk: cfg.atk + aAtk, def: cfg.def + aDef,
     xp: base.xp, gold: base.gold, burn: 0, poison: 0,
     elite: false, boss: true, mini: false, finalBoss: true,
-    phaseId: phase, heartStage: HEART.order.indexOf(phase) + 1, doomCharge: 0,
+    phaseId: phase, heartStage: HEART.order.indexOf(phase) + 1, doomCharge: 0, phaseOpened: false,
     aura: base.aura,
   };
 }
 
 // 击败外壳/触手后，下一场首领在同一格满血接上；只有核心倒下才算真正通关。
+export function heartOpeningCap(m: CombatMob): number {
+  const opening = m.phaseId === 'tentacle' || m.phaseId === 'core';
+  const floor = Math.ceil(m.maxHp * .4);
+  return opening && !m.phaseOpened && m.hp > floor ? m.hp - floor : Infinity;
+}
+
 export function heartForecastOnce(p: CombatPlayer, m: CombatMob, atk: number): ForecastResult {
   const stage = m.phaseId || 'shell';
   const rawDeal = hitDamage(atk, m.def) + (p.eliteAtkBonus || 0);
-  const applied = Math.min(rawDeal, m.hp);
+  const cap = heartOpeningCap(m);
+  const applied = Math.min(rawDeal, m.hp, cap);
   const kill = applied >= m.hp;
   const reflect = stage === 'shell' ? applied : 0;
   const perHit = stage === 'shell' || kill ? 0 : incoming(p, m);
@@ -67,7 +74,7 @@ export function heartForecastOnce(p: CombatPlayer, m: CombatMob, atk: number): F
     heart: true, deal: applied, rawDeal, rounds: 1, counters: perHit > 0 ? 1 : 0,
     take, absorb, perHit, reflect, counterHp, kill, revive: false, lethal, doomLethal, doomAfter,
     heal, grow, reviveHp: 0, phase: stage,
-    thorns: perHit > 0 && !lethal ? (p.thorns || 0) : 0, thornsKill: false, mobAfter: 0,
+    thorns: perHit > 0 && !lethal ? Math.min(p.thorns || 0, cap - applied) : 0, thornsKill: false, mobAfter: 0,
   };
 }
 
@@ -85,7 +92,8 @@ export function heartForecast(p: CombatPlayer, m: CombatMob, atk: number): Forec
   while (hp > 0 && php > 0 && rounds < 80) {
     rounds++;
     const deal = hitDamage(atk, def) + (p.eliteAtkBonus || 0);
-    const applied = Math.min(deal, hp);
+    const cap = rounds === 1 ? heartOpeningCap(m) : Infinity;
+    const applied = Math.min(deal, hp, cap);
     if (!firstDeal) firstDeal = applied;
     hp -= applied;
     if (stage === 'shell') {

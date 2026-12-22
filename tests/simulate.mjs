@@ -2,7 +2,7 @@
 // node tests/simulate.mjs [runs] [difficulty] [build] [talent]   build ∈ reason(推理流) / body(体魄流)，缺省为混合抓取；talent ∈ gladiator / brawler / treasureHunter / healer
 import {
   createRun, tapTile, strike, previewStrike, usePotion, eventBuy, altarChoose, tryDescend, closePending, useDoor,
-  forecast, maxHpOf, neighbors, canDescend, SIZE, MAX_FLOOR, shopPrice, bossNodeReady, setMode, chooseRelic, chooseLevel,
+  forecast, maxHpOf, neighbors, canDescend, SIZE, MAX_FLOOR, shopPrice, bossNodeReady, bossFightIndex, chooseMastery, setMode, chooseRelic, chooseLevel,
   levelChoiceStat, levelChoiceAmount, chooseTalent, atkOf, wallOpen, chooseTheme,
   spinWheel, boxChoose, BOX_STAGES, chooseEnding, libraryChoose, crackChoose, hutEnter, remainsSearch, REMAINS_KINDS,
   toggleFlag, flagCap, flagBonusLeft, ALTAR_FLAG_BONUS, RELIC_SURVEY_CAP, EVENT_ITEMS,
@@ -105,7 +105,7 @@ function shopPass(s, build) {
     if (p.gold >= shopPrice(s, 'whet') + 20 && tryBuy('whet')) continue;
     if (build === 'reason' && p.scrolls < 2 && p.gold >= shopPrice(s, 'scroll') + 20 && tryBuy('scroll')) continue;
     if (p.potions < 2 && tryBuy('potion')) continue;
-    if (p.gold >= 100 && tryBuy('relic')) return;
+    if (tryBuy('relic')) return;
     break;
   }
 }
@@ -229,6 +229,10 @@ export function playRun(difficulty, seed, verbose = false, prefer = null, build 
     return evs;
   };
   while (s.status === 'playing' && guard++ < 12000) {
+    if (s.floorBuildChoices) {
+      const weights = { fieldNotes: s.player.scrolls < 2 ? 9 : 3, stipend: 4, deduction: 4, foresight: 5, edge: 7, stamina: 3, freshGuard: 4, aftercare: 8, charges: s.player.bombs < 2 ? 8 : 3, fieldChemist: s.player.antidotes < 1 ? 8 : 2, powder: 6, salvage: 9 };
+      run(chooseMastery, s.floorBuildChoices.slice().sort((a, b) => weights[b] - weights[a])[0]); continue;
+    }
     if (s.levelChoices) { run(chooseLevel, pickLevel(s)); continue; }
     if (s.relicChoices) { run(chooseRelic, pickRelic(s, build || prefer)); continue; }
     if (s.themeChoices) { run(chooseTheme, pickTheme(s)); continue; }
@@ -263,9 +267,9 @@ export function playRun(difficulty, seed, verbose = false, prefer = null, build 
       run(tapTile, dangerTotem.i);
       continue;
     }
-    if (s.forcedCombat < 0) {
+    if (s.forcedCombat < 0 || bossFightIndex(s) >= 0) {
       const node = s.tiles.find((t) => bossNodeReady(s, t));
-      if (node) { run(tapTile, node.i); continue; }
+      if (node) { setMode(s, 'explore'); run(tapTile, node.i); continue; }
     }
     if (s.pendingCombat >= 0) {
       const t = s.tiles[s.pendingCombat];

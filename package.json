@@ -6,8 +6,9 @@
   "type": "module",
   "scripts": {
     "dev": "node tools/serve.mjs",
-    "test": "node --test tests/game.test.mjs tests/machines.test.mjs tests/i18n.test.mjs",
-    "sim": "node tests/simulate.mjs 200",
+    "test": "node --test tests/game.test.mjs tests/machines.test.mjs tests/i18n.test.mjs tests/playtest-review.test.mjs",
+    "sim": "node tools/simulate-master.mjs",
+    "sim:legacy": "node tests/simulate.mjs 200",
     "deploy": "wrangler pages deploy public --project-name=break-the-brick --commit-dirty=true",
     "apk": "node tools/build-apk.mjs",
     "icons": "powershell -NoProfile -ExecutionPolicy Bypass -File tools/make-icons.ps1",
@@ -16,6 +17,7 @@
     "predeploy": "npm run build",
     "predev": "npm run build",
     "presim": "npm run build",
+    "presim:legacy": "npm run build",
     "preapk": "npm run build"
   },
   "dependencies": {

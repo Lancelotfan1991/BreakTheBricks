@@ -358,7 +358,7 @@ body.boss-floor .vignette{background:radial-gradient(115% 85% at 50% 42%,transpa
   background:linear-gradient(180deg,#fff3c4,#ffab2e 45%,#ff4d1a 80%,rgba(255,77,26,0));filter:blur(1px);
   box-shadow:0 0 22px 7px rgba(255,150,40,.4);animation:flicker 1.4s ease-in-out infinite;z-index:2}
 .sconce-l{left:16px}.sconce-r{right:16px;animation-delay:.5s}
-.board{display:grid;grid-template-columns:repeat(7,var(--tile));grid-auto-rows:var(--tile);gap:var(--gap);perspective:600px}
+.board{display:grid;grid-template-columns:repeat(var(--board-cols,7),var(--tile));grid-auto-rows:var(--tile);gap:var(--gap);perspective:600px}
 .board.shake{animation:shake .34s cubic-bezier(.36,.07,.19,.97)}
 @keyframes shake{10%,90%{transform:translate(-2px,1px)}20%,80%{transform:translate(3px,-2px)}30%,50%,70%{transform:translate(-4px,2px)}40%,60%{transform:translate(4px,-1px)}}
 /* 龙王专属：整屏动，幅度约为格子震屏的三倍 */
@@ -477,6 +477,15 @@ body.boss-floor .vignette{background:radial-gradient(115% 85% at 50% 42%,transpa
 .tile-boss-node .tile-num{position:absolute;top:1px;left:3px;font-size:calc(var(--tile)*.26);line-height:1.2}
 .boss-node-signal{position:absolute;right:4px;bottom:1px;color:#ffe493;font:700 12px/1.3 var(--num);text-shadow:0 1px 3px #21152c}
 .hud-hp.is-capped{outline:1px dashed #f4a9cc;outline-offset:2px}
+.tile.tile-rift-event{color:#79ede1;border-color:#57baa9;background:radial-gradient(ellipse at 50% 40%,#214c50,#162e3d 80%);box-shadow:inset 0 0 8px #53dcc055}
+.tile.tile-rift-locked{color:#9f9ab8;border-color:#7e7290;background:#241d35}
+.tile-rift-event .tile-num{position:absolute;left:2px;top:1px;font-size:calc(var(--tile)*.25);line-height:1.15}
+.tile .rift-cost{font-size:calc(var(--tile)*.27);color:#fff;line-height:1}
+.board-wrap[data-rift="reliquary"] .board-frame{border-color:#b182cf}
+.board-wrap[data-rift="cinder"] .board-frame{border-color:#ea8754}
+.board-wrap[data-rift="swamp"] .board-frame{border-color:#85b359}
+.board-wrap[data-rift="plaza"] .board-frame{border-color:#b69a67}
+.board-wrap[data-rift="treasure"] .board-frame,.board-wrap[data-rift="vault"] .board-frame{border-color:#8acebd}
 .tile-wall-open{background:linear-gradient(170deg,#211d29,#141018);border-color:rgba(255,255,255,.05)}
 .tile-wall-open>.ic{color:#5b5168;opacity:.5}
 /* 火焰：叠在暗格上的额外层级，砖面被火舌盖住，踩开才烧 */
@@ -1017,6 +1026,25 @@ body.boss-floor .vignette{background:radial-gradient(115% 85% at 50% 42%,transpa
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
 }
+/* Boss 战是固定的独立演出；雾效仍盖在最前。 */
+.cpop.cpop-boss-duel{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(378px,calc(100% - 26px));max-height:88svh;overflow-y:auto;
+  border:1px solid #b74d67;background:linear-gradient(158deg,#34182a,#130d19 74%);padding:13px 14px;box-shadow:0 0 0 100vmax #09050dc4,0 0 32px #d1536a57;animation:bossDuelIn .26s ease-out}
+.cpop.cpop-boss-duel::before,.cpop.cpop-boss-duel::after{display:none}
+.duel-banner{display:flex;align-items:center;gap:12px;margin-bottom:11px;padding:7px 4px 10px;border-bottom:1px solid #9e4a635e;color:#ffdbe3}
+.cpop.cpop-boss-duel[data-duel-tone="mire"]{border-color:#92ad5e;background:linear-gradient(158deg,#293821,#101a14 78%);box-shadow:0 0 0 100vmax #080c09c5,0 0 32px #79b95155}
+.cpop.cpop-boss-duel[data-duel-tone="mire"] .duel-banner>.ic{color:#c5e681;filter:drop-shadow(0 0 7px #9fb65a80)}
+.cpop.cpop-boss-duel[data-duel-tone="gold"]{border-color:#bd9751;background:linear-gradient(158deg,#46341d,#171019 78%)}
+.cpop.cpop-boss-duel[data-duel-tone="gold"] .duel-banner>.ic{color:#f2d089;filter:drop-shadow(0 0 7px #e8be6980)}
+.cpop.cpop-boss-duel[data-duel-tone="heart"]{border-color:#d77cdf;background:radial-gradient(ellipse at 50% 2%,#4b1d47,#180e1d 80%)}
+.duel-banner>.ic{flex:0 0 50px;width:50px;height:50px;color:#ef859c;filter:drop-shadow(0 0 7px #ea557788)}
+.duel-banner small,.duel-banner b{display:block}.duel-banner small{font-size:11px;letter-spacing:.1em;color:#efa5b5}.duel-banner b{font-size:19px;letter-spacing:.06em}
+.duel-tools{display:flex;flex-wrap:wrap;gap:5px;margin:.4em 0}.duel-tools .cpop-act{flex:1 1 auto}
+.boss-duel-active .board,.boss-duel-active .actionbar{pointer-events:none}
+@keyframes bossDuelIn{from{opacity:0;transform:translate(-50%,-47%) scale(.94)}to{opacity:1;transform:translate(-50%,-50%) scale(1)}}
+.mastery-card{margin-bottom:8px}.mastery-card small{display:block;margin-top:2px;color:#c8b9de}
+.mastery-survey .opt-ic{color:#9ce8d9}.mastery-duel .opt-ic{color:#f6a7ba}.mastery-blast .opt-ic{color:#ffcd8c}
+.exchange-item[aria-pressed="true"]{border:1px solid #d3abff;background:#3d2852}
+.st-toxin{border-color:#87a448!important;color:#d5ed92}
 /* ── 战斗气泡：贴着怪物，不遮挡棋盘 ── */
 .cpop{position:fixed;z-index:70;width:276px;padding:8px 10px 9px;
   background:rgba(24,16,32,.97);border:1px solid rgba(255,255,255,.16);border-radius:13px;

@@ -24,6 +24,290 @@ function fresh(diff = 'normal', seed = 7) {
   return s;
 }
 
+function startRift(room, seed = 4261) {
+  const s = fresh('normal', seed);
+  const t = s.tiles.find(x => x.kind === 'empty');
+  t.kind = 'rift'; t.revealed = true;
+  s.riftSeen = G.RIFT_ROOMS.filter(id => id !== room);
+  assert.ok(G.enterRift(s, t.i).some(e => e.type === 'riftTravel'));
+  assert.equal(s.rift.room, room);
+  return { s, portal: t };
+}
+
+test('每个新主线楼层只派发一次跨路线构筑，回退不会刷出另一份', () => {
+  const s = G.createRun('normal', 713);
+  assert.ok(G.chooseTalent(s, 'healer').some(e => e.type === 'masteryOffer'));
+  assert.equal(s.floorBuildChoices.length, 3);
+  assert.deepEqual(s.floorBuildChoices.map(id => G.MASTERY_CARDS[id].path), ['survey', 'duel', 'blast']);
+  const chosen = s.floorBuildChoices[0];
+  assert.deepEqual(G.chooseMastery(s, 'notAnOffer'), []);
+  assert.ok(G.chooseMastery(s, chosen).some(e => e.type === 'masteryChosen'));
+  assert.equal(G.masteryRank(s, chosen), 1);
+  assert.deepEqual(G.chooseMastery(s, chosen), []);
+  s.stairsFound = true;
+  assert.ok(G.tryDescend(s).some(e => e.type === 'masteryOffer'));
+  const load = G.deserialize(G.serialize(s));
+  assert.deepEqual(load.floorBuildChoices, s.floorBuildChoices);
+  G.chooseMastery(load, load.floorBuildChoices[1]);
+  load.floor = 1; G.buildFloor(load); load.stairsFound = true;
+  assert.ok(!G.tryDescend(load).some(e => e.type === 'masteryOffer'));
+});
+
+test('长期专精只占三个槽：已经走的牌可以升级，其他路不能全点满', () => {
+  const s = fresh('normal', 601);
+  s.mastery = { deduction: 1, aftercare: 1, powder: 1 };
+  assert.equal(G.masterySlotsUsed(s), G.MASTERY_SLOT_CAP);
+  s.floorBuildChoices = ['foresight', 'edge', 'powder'];
+  assert.deepEqual(G.chooseMastery(s, 'edge'), []);
+  const base = G.bombBase(s);
+  assert.ok(G.chooseMastery(s, 'powder').some(e => e.type === 'masteryChosen'));
+  assert.equal(G.bombBase(s), base + 1);
+  s.stairsFound = true;
+  G.tryDescend(s);
+  const held = ['deduction', 'aftercare', 'powder'];
+  assert.ok(s.floorBuildChoices.every(id => G.MASTERY_CARDS[id].cap === 0 || held.includes(id)));
+});
+
+test('等价交换：同级替换收回仍随身的属性，废弃遗物不会重进奖池', () => {
+  const s = fresh('normal', 988);
+  const before = s.player.atk;
+  grant(s, 'whetstone');
+  const added = s.relicGrants.whetstone.atk;
+  assert.ok(added > 0);
+  const t = s.tiles.find(x => x.kind === 'empty');
+  t.kind = 'exchange'; t.revealed = true;
+  assert.equal(G.exchangeTier(s, ['whetstone']), 'common');
+  assert.ok(G.exchangeRelics(s, t.i, ['whetstone', 'whetstone']).some(e => e.type === 'deny'));
+  assert.equal(t.used, false);
+  const out = G.exchangeRelics(s, t.i, ['whetstone']);
+  const newId = out.find(e => e.type === 'relicGain').id;
+  assert.notEqual(newId, 'whetstone');
+  assert.equal(G.relicById(newId).rarity, 'common');
+  assert.equal(s.player.atk, before + s.relicGrants[newId].atk);
+  assert.ok(!G.relicPool(s).some(r => r.id === 'whetstone'));
+  assert.deepEqual(G.exchangeRelics(s, t.i, [newId]), []);
+  assert.deepEqual(G.deserialize(G.serialize(s)).tradedRelics, ['whetstone']);
+});
+
+test('等价交换：两件按较高品级升一档；最高品级不可升档且不会先扣遗物', () => {
+  const s = fresh('normal', 25);
+  const t = s.tiles.find(x => x.kind === 'empty');
+  t.kind = 'exchange'; t.revealed = true;
+  grant(s, 'whetstone'); grant(s, 'dragonWard');
+  assert.equal(G.exchangeTier(s, ['whetstone', 'dragonWard']), 'epic');
+  const out = G.exchangeRelics(s, t.i, ['whetstone', 'dragonWard']);
+  const epic = out.find(e => e.type === 'relicGain').id;
+  assert.equal(G.relicById(epic).rarity, 'epic');
+  assert.equal(s.relics.length, 1);
+  const another = s.tiles.find(x => x !== t && x.kind === 'empty');
+  another.kind = 'exchange'; another.revealed = true;
+  grant(s, 'ironStomach');
+  const pre = s.relics.slice();
+  G.exchangeRelics(s, another.i, [epic, 'ironStomach']);
+  assert.deepEqual(s.relics, pre);
+  assert.equal(another.used, false);
+});
+
+test('王国广场是 9×11 独立地图，可续档、过守卫进宝库，再还原主线棋盘', () => {
+  const { s, portal } = startRift('plaza');
+  const main = s.rift.home.tiles.map(t => [t.kind, t.revealed, t.n]);
+  const floor = s.floor;
+  assert.deepEqual(G.boardSizeOf(s), { cols: 9, rows: 11 });
+  assert.equal(s.tiles.length, 99);
+  assert.deepEqual(G.neighbors(98, G.boardSizeOf(s)).sort((a,b)=>a-b), [88,89,97]);
+  G.tapTile(s, 49);
+  assert.equal(find(s, 'trap').length, 18);
+  assert.equal(find(s, 'boss')[0].mob.id, 'kingdomGuard');
+  const loaded = G.deserialize(G.serialize(s));
+  assert.ok(loaded);
+  assert.deepEqual(G.boardSizeOf(loaded), { cols: 9, rows: 11 });
+  const exit = find(loaded, 'riftExit')[0];
+  assert.ok(G.tapTile(loaded, exit.i).some(e => e.type === 'deny'));
+  const boss = find(loaded, 'boss')[0];
+  loaded.player.atk = 1000;
+  G.strike(loaded, boss.i);
+  assert.ok(G.riftExitReady(loaded));
+  G.tapTile(loaded, exit.i);
+  assert.equal(loaded.rift.room, 'vault');
+  G.tapTile(loaded, 15);
+  const rewards = find(loaded, 'chest');
+  assert.equal(rewards.length, 3);
+  const bombs = loaded.player.bombs;
+  G.tapTile(loaded, rewards.find(t => t.chest.type === 'vaultSupply').i);
+  assert.equal(loaded.player.bombs, bombs + 2);
+  assert.ok(rewards.every(t => t.used), '只许带走一份，另两座宝箱锁定');
+  loaded.player.gold += 13;
+  const gold = loaded.player.gold;
+  G.tapTile(loaded, find(loaded, 'riftExit')[0].i);
+  assert.equal(loaded.rift, null);
+  assert.equal(loaded.floor, floor);
+  assert.equal(loaded.player.gold, gold);
+  assert.equal(loaded.tiles[portal.i].used, true);
+  assert.deepEqual(loaded.tiles.map(t => [t.kind, t.revealed, t.n]), main);
+});
+
+test('探险家的额外宝箱不改变王国宝库的三选一', () => {
+  const { s } = startRift('plaza', 1);
+  G.tapTile(s, 49);
+  s.player.atk = 1000;
+  G.strike(s, find(s, 'boss')[0].i);
+  G.tapTile(s, find(s, 'riftExit')[0].i);
+  assert.equal(s.rift.room, 'vault');
+  s.talent = 'treasureHunter';
+  G.tapTile(s, 15); // 此种子原本会在宝库首格冒出第四只箱子。
+  assert.deepEqual(find(s, 'chest').map(t => t.chest.type).sort(), ['vaultGold', 'vaultRelic', 'vaultSupply']);
+});
+
+test('绝望沼泽有效动作直接叠加既有中毒伤害，旗标和预演不叠加', () => {
+  const { s } = startRift('swamp');
+  Object.assign(s.player, { hp: 40, maxHp: 40, antidotes: 0 });
+  const tick = events => events.filter(e=>e.type==='damage').map(e=>[e.source,e.amount]);
+  assert.deepEqual(tick(G.tapTile(s,31)), [['poison',1]]);
+  const boss = find(s,'boss')[0];
+  const hidden = s.tiles.find(t=>!t.revealed);
+  G.toggleFlag(s,hidden.i);
+  G.tapTile(s,boss.i); // 揭示已知 Boss 的预演面板是免费查看。
+  assert.deepEqual(s.player.poison, { turns: G.POISON_TURNS-1, dmg: 1 });
+  assert.equal(s.player.hp,39);
+  const t = s.tiles.find(t=>t.kind==='empty');
+  t.revealed = true; t.kind = 'potion';
+  assert.deepEqual(tick(G.tapTile(s,t.i)), [['poison',2]]);
+  assert.deepEqual(tick(G.usePotion(s)), [['poison',3]], '喝药也算有效回合');
+  assert.deepEqual(s.player.poison, { turns: G.POISON_TURNS-1, dmg: 3 });
+  s.player.antidotes = 1;
+  G.useAntidote(s);
+  assert.equal(s.player.poison,null);
+  assert.equal(s.player.antidotes,0);
+  assert.ok(!Object.hasOwn(s.rift,'toxin'));
+});
+
+test('沼泽直接叠加到怪物施加的同一个中毒；预演一致，离开仍保留', () => {
+  const { s } = startRift('swamp');
+  Object.assign(s.player, { hp: 40, maxHp: 40, atk: 1000 });
+  G.tapTile(s,31);
+  s.player.poison = { turns: 5, dmg: 3 };
+  const boss = find(s,'boss')[0];
+  assert.equal(G.previewStrike(s,boss.i).statusDamage,4);
+  assert.deepEqual(s.player.poison,{turns:5,dmg:3});
+  const events = G.strike(s,boss.i);
+  assert.deepEqual(events.filter(e=>e.type==='damage').map(e=>[e.source,e.amount]), [['poison',4]]);
+  G.tapTile(s,find(s,'riftExit')[0].i);
+  assert.equal(s.rift,null);
+  assert.deepEqual(s.player.poison,{turns:G.POISON_TURNS-1,dmg:4});
+});
+
+test('沼泽沿用解毒剂自动抵消；旧档计数丢弃，已有中毒保留', () => {
+  const { s } = startRift('swamp');
+  s.player.antidotes = 2;
+  assert.ok(!G.tapTile(s,31).some(e=>e.type==='damage'));
+  const boss = find(s,'boss')[0];
+  assert.equal(G.previewStrike(s,boss.i).statusDamage,0);
+  assert.equal(s.player.antidotes,1);
+  const t = s.tiles.find(t=>t.kind==='empty');
+  t.revealed = true; t.kind = 'potion';
+  assert.ok(!G.tapTile(s,t.i).some(e=>e.type==='damage'));
+  assert.equal(s.player.antidotes,0);
+  assert.equal(s.player.poison,null);
+  const old = JSON.parse(G.serialize(s));
+  old.rift.toxin = 99;
+  old.player.poison = { turns: 7, dmg: 3 };
+  const loaded = G.deserialize(JSON.stringify(old));
+  assert.ok(loaded);
+  assert.ok(!Object.hasOwn(loaded.rift, 'toxin'));
+  assert.deepEqual(loaded.player.poison,old.player.poison);
+});
+
+test('沉钟回廊付不起时不扣资源，可选择一次换取物资，再原路离开', () => {
+  const { s, portal } = startRift('reliquary');
+  G.tapTile(s, 17);
+  const choices = find(s, 'chest');
+  assert.equal(choices.length, 3);
+  assert.ok(choices.every(t=>t.revealed));
+  assert.ok(G.riftExitReady(s));
+  const gold = choices.find(t=>t.chest.type==='bellGold');
+  const blood = choices.find(t=>t.chest.type==='bellBlood');
+  const bomb = choices.find(t=>t.chest.type==='bellBomb');
+  s.player.hp = 1;
+  assert.ok(G.tapTile(s,blood.i).some(e=>e.type==='deny'));
+  assert.equal(s.player.hp,1);
+  s.player.gold = 0;
+  const turns = s.stats.turns;
+  assert.ok(G.tapTile(s,gold.i).some(e=>e.type==='deny'));
+  assert.equal(s.stats.turns, turns);
+  s.player.bombs = 1;
+  const scrolls = s.player.scrolls;
+  assert.ok(G.tapTile(s,bomb.i).some(e=>e.type==='riftOffering'));
+  assert.equal(s.player.bombs, 0);
+  assert.equal(s.player.scrolls, scrolls + 2);
+  assert.ok(choices.every(t=>t.used));
+  G.tapTile(s,find(s,'riftExit')[0].i);
+  assert.equal(s.tiles[portal.i].kind,'empty');
+});
+
+test('熔炉倒计时随存档保留，最后一回合仍可取一箱，其它箱子熄灭后不能领', () => {
+  const { s } = startRift('cinder');
+  assert.ok(s.rift.timeLeft >= 7 && s.rift.timeLeft <= 9);
+  G.tapTile(s, 17);
+  const chest = find(s,'chest')[0];
+  chest.revealed = true;
+  s.rift.timeLeft = 1;
+  const loaded = G.deserialize(G.serialize(s));
+  assert.equal(loaded.rift.timeLeft, 1);
+  G.toggleFlag(loaded,loaded.tiles.find(t=>!t.revealed).i);
+  assert.equal(loaded.rift.timeLeft, 1);
+  const events = G.tapTile(loaded,chest.i);
+  assert.ok(events.some(e=>e.type==='loot'));
+  assert.ok(events.some(e=>e.type==='riftCinderCold'));
+  assert.equal(loaded.rift.timeLeft, 0);
+  assert.equal(find(loaded,'chest').length, 1);
+  assert.ok(G.riftExitReady(loaded));
+  G.tapTile(loaded, find(loaded,'riftExit')[0].i);
+  assert.equal(loaded.rift,null);
+});
+
+test('宝箱房先揭出宝箱，开箱才惊动宝箱怪；击败后才能领取遗物', () => {
+  const { s } = startRift('treasure');
+  G.ensureBoard(s, 17);
+  const chest = find(s, 'chest').find(t => t.chest.type === 'relic');
+  chest.mimic = true;
+  G.tapTile(s, chest.i);
+  assert.equal(chest.kind, 'chest');
+  assert.equal(s.pendingCombat, -1);
+  G.tapTile(s, chest.i);
+  assert.equal(chest.mob.id, 'mimic');
+  assert.equal(s.forcedCombat, chest.i);
+  assert.equal(s.relicChoices, null);
+  assert.ok(G.tapTile(s, find(s, 'riftExit')[0].i).some(e => e.type === 'deny'));
+  s.player.atk = 1000;
+  G.strike(s, chest.i);
+  assert.equal(chest.kind, 'chest');
+  G.tapTile(s, chest.i);
+  assert.ok(s.relicChoices?.length);
+});
+
+test('首领一旦交手，即使关闭面板或续档也只能继续战斗，击败后解锁', () => {
+  const s = atFloor(G.createRun('normal', 32), 10);
+  const boss = find(s, 'boss')[0];
+  Object.assign(s.player,{ hp: 40, maxHp: 40, atk: 2, def: 8 });
+  G.tapTile(s, boss.i);
+  assert.equal(G.bossFightIndex(s), -1, '预演尚可离开');
+  const out = G.strike(s, boss.i);
+  assert.ok(out.some(e => e.type === 'bossEngage'));
+  assert.equal(G.bossFightIndex(s), boss.i);
+  G.closePending(s);
+  assert.equal(s.pendingCombat, boss.i);
+  assert.deepEqual(G.tryDescend(s), []);
+  assert.deepEqual(G.setMode(s, 'flag'), []);
+  const other = s.tiles.find(t => !t.revealed);
+  assert.ok(G.tapTile(s, other.i).some(e => e.type === 'deny'));
+  assert.equal(other.revealed, false);
+  const copy = G.deserialize(G.serialize(s));
+  assert.equal(G.bossFightIndex(copy), boss.i);
+  copy.player.atk = 1000;
+  assert.ok(G.strike(copy, boss.i).some(e => e.type === 'bossDown'));
+  assert.equal(G.bossFightIndex(copy), -1);
+});
+
 test('棋盘规格与首点安全', () => {
   for (let seed = 1; seed <= 40; seed++) {
     const s = G.createRun('normal', seed);
@@ -75,7 +359,9 @@ test('每层实体数量符合规划，且阶梯/守卫/龙王存在', () => {
       assert.equal(find(s, 'library').length, p.library ? 1 : 0);
       assert.equal(find(s, 'crack').length, p.crack ? 1 : 0);
       assert.equal(find(s, 'bossNode').length, f === 30 ? 1 : f === 40 ? 2 : 0);
-      const specials = find(s, 'bossNode').length + p.walls + p.totemTypes.length + (p.door ? 1 : 0) + (p.event ? 1 : 0)
+      assert.equal(find(s, 'rift').length, Number(G.specialEventFloors(s.seed, 'rift').includes(f)));
+      assert.equal(find(s, 'exchange').length, Number(G.specialEventFloors(s.seed, 'exchange').includes(f)));
+      const specials = find(s, 'rift').length + find(s, 'exchange').length + find(s, 'bossNode').length + p.walls + p.totemTypes.length + (p.door ? 1 : 0) + (p.event ? 1 : 0)
         + (p.wheel ? 1 : 0) + (p.sacrifice ? 1 : 0) + (p.hut ? 1 : 0)
         + (p.library ? 1 : 0) + (p.crack ? 1 : 0);
       assert.equal(occupied, p.monsters + p.traps + p.chests + p.drops + p.elite + p.boss + p.mini + p.stairs + p.altar + specials);
@@ -84,6 +370,24 @@ test('每层实体数量符合规划，且阶梯/守卫/龙王存在', () => {
       assert.ok(p.chests <= 8, `第 ${f} 层宝箱数量应封顶`);
     }
   }
+});
+
+test('乱流仅在指定区段出现 2–3 处，且与等价交换独立', () => {
+  let third = 0;
+  for (let seed = 0; seed < 4096; seed++) {
+    const floors = G.specialEventFloors(seed, 'rift');
+    assert.deepEqual(floors, G.specialEventFloors(seed, 'rift'));
+    assert.ok(floors.length === 2 || floors.length === 3);
+    assert.ok(floors[0] >= 11 && floors[0] <= 17);
+    assert.ok(floors[1] >= 25 && floors[1] <= 29);
+    if (floors.length === 3) {
+      third++;
+      assert.ok(floors[2] >= 42 && floors[2] <= 47);
+    }
+    assert.ok(floors.every((f, i) => !G.isBossFloor(f) && (!i || f - floors[i-1] >= 8)));
+    assert.equal(G.specialEventFloors(seed, 'exchange').length, 4);
+  }
+  assert.ok(third >= 4096 * .22 && third <= 4096 * .28, '少数种子才有第三处乱流');
 });
 
 test('泛洪露出的宝箱与药水保持未拾取，点击后才收入行囊', () => {
@@ -457,13 +761,13 @@ test('商店定价：价格随深度上浮，同一层内不变，第 11 层起�
   s.floor = 1;
   assert.equal(G.shopPrice(s, 'potion'), 5, '第 1 层消耗品 5（取整到 5）');
   assert.equal(G.shopPrice(s, 'whet'), 10, '第 1 层永久属性 10');
-  assert.equal(G.relicPrice(s, 'common'), 10);
-  assert.equal(G.relicPrice(s, 'epic'), 20);
+  assert.equal(G.relicPrice(s, 'common'), 20);
+  assert.equal(G.relicPrice(s, 'epic'), 40);
 
   s.floor = 11;
-  assert.equal(G.shopPrice(s, 'potion'), 10, '第 11 层回到基准价');
+  assert.equal(G.shopPrice(s, 'potion'), 15, '第 11 层按基准价取整');
   assert.equal(G.shopPrice(s, 'whet'), 20);
-  assert.equal(G.relicPrice(s, 'rare'), 35);
+  assert.equal(G.relicPrice(s, 'rare'), 70);
 
   // 同一层买多少件都不涨价：价格只由层数与遗物倍率决定
   const t = fresh('normal', 5);
@@ -700,7 +1004,7 @@ test('小 BOSS：每 5 层一只、生成即亮、击杀掉宝箱', () => {
   assert.equal(mini.chest.type, 'relic');
 });
 
-test('宝箱来源：关底 Boss 原位掉箱、寻宝铃额外给箱、钥匙守卫只掉钥匙', () => {
+test('宝箱来源：关底 Boss 原位掉箱，钥匙守卫只掉钥匙', () => {
   const s = G.createRun('normal', 5);
   s.floor = 3; G.buildFloor(s); G.ensureBoard(s, 30);
   const elite = find(s, 'elite')[0];
@@ -719,10 +1023,6 @@ test('宝箱来源：关底 Boss 原位掉箱、寻宝铃额外给箱、钥匙�
   G.attack(b, boss.i);
   assert.equal(boss.kind, 'chest', '关底 Boss 死后原位变成宝箱');
 
-  const bell = G.createRun('normal', 8);
-  grant(bell, 'treasureBell');
-  bell.floor = 4; G.buildFloor(bell); G.ensureBoard(bell, 30);
-  assert.equal(find(bell, 'chest').length, G.RELIC_BELL_CHEST, '寻宝铃每层给一只宝箱');
 });
 
 test('升级字段可存档往返，旧存档缺字段时补默认值', () => {
@@ -857,7 +1157,7 @@ test('死亡与通关状态', () => {
   G.tapTile(w, boss.i);
   w.player.atk = 9999; w.player.maxHp = 9999; w.player.hp = 9999;
   let evs = [];
-  for (let k = 0; k < 3; k++) evs = evs.concat(G.attack(w, boss.i));
+  for (let k = 0; k < 5; k++) evs = evs.concat(G.attack(w, boss.i));
   assert.ok(evs.some((e) => e.type === 'win'));
   assert.equal(w.status, 'won');
 });
@@ -951,7 +1251,8 @@ test('大地心脏：炸弹击杀外壳后，反伤按实际伤害返还，触�
   const t = find(s, 'boss')[0], m = t.mob, p = s.player;
   m.aura = null; m.hp = G.HEART.shell.hp; m.phaseId = 'shell'; m.heartStage = 1; m.atk = G.HEART.shell.atk; m.def = G.HEART.shell.def;
   Object.assign(p, { hp: 100, maxHp: 100, atk: 10, def: 0, shield: 0, sanity: 100, bombs: 1, thorns: 0, freeKill: false });
-  grant(s, 'powderKeg'); grant(s, 'blastCharge'); grant(s, 'siegeBlast');
+  grant(s, 'powderKeg'); grant(s, 'blastCharge'); grant(s, 'siegeBlast'); grant(s,'forge');
+  s.relicState.bombForge=G.RELIC_FORGE_CAP;
   G.setMode(s, 'bomb');
   G.tapTile(s, t.i);
   assert.equal(p.bombs, 0);
@@ -970,11 +1271,37 @@ test('大地心脏：连续击败外壳、触手、核心三场首领才通关',
   G.strike(s, t.i);
   assert.equal(t.mob.phaseId, 'tentacle');
   assert.equal(t.mob.hp, G.HEART.tentacle.hp);
+  assert.equal(G.previewStrike(s, t.i).kill, false, '触手开场不会被极高普攻击杀');
+  assert.ok(G.strike(s, t.i).some(e=>e.type==='status' && e.id==='heartTentacle'));
+  assert.equal(t.mob.phaseId, 'tentacle');
   G.strike(s, t.i);
   assert.equal(t.mob.phaseId, 'core');
   assert.equal(t.mob.hp, G.HEART.core.hp);
+  assert.ok(G.strike(s, t.i).some(e=>e.type==='bossCharge'));
+  assert.equal(s.status, 'playing');
   G.strike(s, t.i);
   assert.equal(s.status, 'won');
+});
+
+test('终局：超量炸弹也要看到触手与核心的招式，开场状态可续档', () => {
+  let s = G.createRun('normal', 17);
+  s.floor = G.MAX_FLOOR;
+  G.buildFloor(s); G.ensureBoard(s, 30);
+  const i = find(s,'boss')[0].i;
+  Object.assign(s.player, { hp: 400, maxHp: 400, bombs: 9, sanity: 100 });
+  for(const id of ['powderKeg','blastCharge','siegeBlast','forge']) grant(s,id);
+  s.relicState.bombForge=G.RELIC_FORGE_CAP;
+  const bomb = () => { G.setMode(s,'bomb'); return G.tapTile(s,i); };
+  assert.ok(bomb().some(e=>e.type==='bossNext' && e.phase==='tentacle'));
+  assert.ok(bomb().some(e=>e.type==='status' && e.id==='heartTentacle'));
+  assert.equal(s.tiles[i].mob.hp, Math.ceil(G.HEART.tentacle.hp * .4));
+  s = G.deserialize(G.serialize(s));
+  assert.ok(s?.tiles[i].mob.phaseOpened);
+  const next = bomb();
+  assert.ok(next.some(e=>e.type==='damage' && e.source==='poison'));
+  assert.ok(next.some(e=>e.type==='bossNext' && e.phase==='core'));
+  assert.ok(bomb().some(e=>e.type==='bossCharge'));
+  assert.ok(bomb().some(e=>e.type==='win'));
 });
 
 test('龙王生成即现身：亮在棋盘、不计入邻格数字、没有倒计时', () => {
@@ -1294,12 +1621,12 @@ function grant(s, id) {
 const hiddenThreats = (s) => s.tiles.filter((t) => !t.revealed && ['monster', 'elite', 'trap', 'boss'].includes(t.kind));
 function atFloor(s, f) { s.floor = f; G.buildFloor(s); G.tapTile(s, 30); G.closePending(s); return s; }
 
-test('遗物表完整：65 件、id 唯一、分类与稀有度合法', () => {
-  assert.equal(G.RELICS.length, 65);
-  assert.equal(new Set(G.RELICS.map((r) => r.id)).size, 65);
+test('遗物表完整：84 件、id 唯一、分类与稀有度合法', () => {
+  assert.equal(G.RELICS.length, 84);
+  assert.equal(new Set(G.RELICS.map((r) => r.id)).size, 84);
   const byRarity = {};
   for (const r of G.RELICS) byRarity[r.rarity] = (byRarity[r.rarity] || 0) + 1;
-  assert.deepEqual(byRarity, { common: 29, rare: 22, epic: 14 }, '稀有度应呈普通多、史诗少的金字塔');
+  assert.deepEqual(byRarity, { common: 39, rare: 28, epic: 15, legendary: 2 }, '稀有度应呈普通多、史诗少的金字塔');
   for (const r of G.RELICS) {
     assert.ok(G.RELIC_CATS.includes(r.cat), `${r.id} 分类非法`);
     assert.ok(G.RELIC_RARITY[r.rarity], `${r.id} 稀有度非法`);
@@ -1821,23 +2148,23 @@ test('点金手：攻防随持有金币升降，花掉即收回且不重复叠�
   assert.equal(back.player.atk, 2, '读档后重算不重复计入');
 });
 
-test('矿脉契与高利贷：下行固定金币与按当时金币取整的利息', () => {
+test('矿脉契与高利贷：下行固定金币与封顶的利息', () => {
   const s = fresh('normal', 115);
   grant(s, 'deed'); grant(s, 'usury');
   s.player.gold = 245;
   s.stairsFound = true;
   const g0 = s.player.gold;
   G.tryDescend(s);
-  const base = 10 + 1 * 3;
-  assert.equal(s.player.gold - g0, Math.floor(245 * G.RELIC_INTEREST_RATE) + base + G.RELIC_DEED_GOLD);
-  assert.ok(s.log.some((l) => l.k === 'log.usury' && l.p.n === 24), '利息按 245 金币结算并向下取整');
+  const base = G.floorGold(1);
+  assert.equal(s.player.gold - g0, Math.min(G.RELIC_INTEREST_CAP, Math.floor(245 * G.RELIC_INTEREST_RATE)) + base + G.RELIC_DEED_GOLD);
+  assert.ok(s.log.some((l) => l.k === 'log.usury' && l.p.n === G.RELIC_INTEREST_CAP), '高本金触发利息上限');
 
   const b = fresh('normal', 116);
   grant(b, 'deed'); grant(b, 'prospector');
   b.stairsFound = true;
   const gb = b.player.gold;
   G.tryDescend(b);
-  assert.equal(b.player.gold - gb, (10 + 3) * 2 + G.RELIC_DEED_GOLD, '探矿罗盘只翻倍通关奖励');
+  assert.equal(b.player.gold - gb, G.floorGold(1) * 2 + G.RELIC_DEED_GOLD, '探矿罗盘只翻倍通关奖励');
 
   const c = fresh('normal', 117);
   grant(c, 'usury');
@@ -2167,7 +2494,7 @@ test('下行遗物：探矿罗盘翻倍、炼金壶隔层给药、旗帜领主�
   s.stairsFound = true;
   G.tryDescend(s);
   assert.equal(s.player.potions, p0, '第 1 层（奇数）下行不应给药');
-  assert.equal(s.player.gold - g0, (10 + 1 * 3) * 2);
+  assert.equal(s.player.gold - g0, G.floorGold(1) * 2);
   s.stairsFound = true; s.hasKey = true;
   const p1 = s.player.potions;
   G.tryDescend(s);
@@ -2521,20 +2848,21 @@ test('炸弹对龙王造成固定伤害：炸不死只削血，炸得死就正�
   assert.equal(s.bossDown, true, '炸死龙王同样解封阶梯');
 });
 
-test('炸弹遗物：+30、翻倍、对精英与龙王翻倍', () => {
+test('炸药和雷管可同时出现并持有；加成相加，不连乘', () => {
   const s = G.createRun('normal', 303);
   const mob = { hp: 500, maxHp: 500, elite: false, boss: false };
   const elite = { ...mob, elite: true };
   const boss = { ...mob, boss: true };
   assert.equal(G.bombDamage(s, mob), G.BOMB_DAMAGE);
   s.relics.push('powderKeg');
-  assert.equal(G.bombDamage(s, mob), G.BOMB_DAMAGE + G.RELIC_POWDER_DMG, '火药桶 +30');
+  assert.equal(G.bombDamage(s, mob), G.BOMB_DAMAGE + G.RELIC_POWDER_DMG, '火药桶增加基础伤害');
   s.relics.push('blastCharge');
   assert.equal(G.bombDamage(s, mob), (G.BOMB_DAMAGE + G.RELIC_POWDER_DMG) * G.RELIC_BLAST_MUL, '烈性炸药翻倍');
   assert.equal(G.bombDamage(s, elite), (G.BOMB_DAMAGE + G.RELIC_POWDER_DMG) * G.RELIC_BLAST_MUL, '未持破城雷管时精英不翻倍');
-  s.relics.push('siegeBlast');
-  assert.equal(G.bombDamage(s, elite), (G.BOMB_DAMAGE + G.RELIC_POWDER_DMG) * G.RELIC_BLAST_MUL * G.RELIC_SIEGE_MUL, '破城雷管对精英翻倍');
-  assert.equal(G.bombDamage(s, boss), (G.BOMB_DAMAGE + G.RELIC_POWDER_DMG) * G.RELIC_BLAST_MUL * G.RELIC_SIEGE_MUL, '破城雷管对龙王翻倍');
+  assert.ok(G.relicPool(s).some(r=>r.id==='siegeBlast'), '火药桶和烈性炸药不排除雷管');
+  grant(s,'siegeBlast');
+  assert.equal(G.bombDamage(s, elite), (G.BOMB_DAMAGE + G.RELIC_POWDER_DMG) * 2);
+  assert.equal(G.bombDamage(s, boss), (G.BOMB_DAMAGE + G.RELIC_POWDER_DMG) * 2);
   assert.equal(G.bombDamage(s, mob), (G.BOMB_DAMAGE + G.RELIC_POWDER_DMG) * G.RELIC_BLAST_MUL, '破城雷管不影响普通怪');
 });
 
@@ -2604,7 +2932,7 @@ test('炸弹击杀照常结算经验与金币，引信再加五成经验', () =>
   assert.equal(k2.xp, Math.round(fused.m.mob.xp * (1 + G.RELIC_FUSE_XP)), '引信提高炸弹击杀经验');
 });
 
-test('弹药袋：每下行一层补一枚炸弹', () => {
+test('弹药袋：首次到达偶数层补给，奇数层不发', () => {
   const s = atFloor(G.createRun('normal', 505), 3);
   grant(s, 'bombBag');
   for (let f = 4; f <= 6; f++) {
@@ -2612,7 +2940,7 @@ test('弹药袋：每下行一层补一枚炸弹', () => {
     const b0 = s.player.bombs;
     G.tryDescend(s);
     assert.equal(s.floor, f);
-    assert.equal(s.player.bombs, b0 + 1, `第 ${f} 层下行触发补给`);
+    assert.equal(s.player.bombs,b0+Number(f%2===0));
   }
 });
 
@@ -2625,7 +2953,7 @@ test('军械箱：获得时立刻补充六枚炸弹', () => {
   assert.equal(s.player.bombs, 1 + G.RELIC_BOMB_CACHE);
 });
 
-test('遗物商店：摆出三件按品级计价、点选购买、金币够随意买、集齐后拒绝', () => {
+test('遗物商店：三件按品级计价，同一摊只能成交一次', () => {
   const s = fresh('normal', 606);
   s.player.gold = 1000;
   const setup = () => {
@@ -2651,18 +2979,18 @@ test('遗物商店：摆出三件按品级计价、点选购买、金币够随�
   assert.equal(s.player.gold, g0 - price0);
   assert.ok(G.hasRelic(s, first));
   assert.equal(t0.relicOffer.length, 2, '买走一件剩两件');
-  assert.equal(t0.used, false);
-  while (t0.relicOffer.length) G.eventBuy(s, t0.i, 'relic', t0.relicOffer[0]);
-  assert.equal(t0.used, true, '三件买空熄灭');
-  assert.equal(s.bought.relic, 3);
-  assert.equal(new Set(s.relics).size, 3, '不会重复发已拥有的遗物');
+  assert.equal(t0.used, true, '成交后合上柜台');
+  const after = s.player.gold;
+  assert.ok(G.eventBuy(s, t0.i, 'relic', t0.relicOffer[0]).some(e => e.type === 'deny'));
+  assert.equal(s.player.gold, after);
+  assert.equal(s.bought.relic, 1);
 
   s.player.gold = 1000;
   const t4 = setup();
   const more = t4.relicOffer[0];
   const evs4 = G.eventBuy(s, t4.i, 'relic', more);
-  assert.ok(evs4.some((e) => e.type === 'relicGain'), '不再限购：第 4 件仍可购买');
-  assert.equal(s.bought.relic, 4);
+  assert.ok(evs4.some((e) => e.type === 'relicGain'), '不同货摊仍可再次购买');
+  assert.equal(s.bought.relic, 2);
   assert.ok(G.hasRelic(s, more));
 
   s.relics = G.RELICS.map((r) => r.id);
@@ -3589,18 +3917,75 @@ test('测绘师：只数这次新探明的威胁，已探明的不算', () => {
   assert.equal(s.player.atk, atk0 + 1);
 });
 
-test('层岩誓约：每下行一层永久 +1 防御与 +3 生命上限', () => {
+test('层岩誓约：仅按新深度累计，每四层奖励一次，跨过上限不再长', () => {
   const s = fresh('normal', 9);
   grant(s, 'strataOath');
   const def0 = s.player.def, hp0 = s.player.maxHp;
-  s.player.hp = 1;
-  for (let f = 1; f <= 3; f++) {
-    s.stairsFound = true; s.hasKey = true;
-    G.tryDescend(s);
-    assert.equal(s.player.def, def0 + f * G.STRATA_DEF);
-    assert.equal(s.player.maxHp, hp0 + f * G.STRATA_HP);
+  const descend=()=>{s.stairsFound=true;s.hasKey=true;G.tryDescend(s);};
+  for (let f = 1; f <= G.STRATA_STEP; f++) {
+    descend();
+    const ranks = Math.floor(f/G.STRATA_STEP);
+    assert.equal(s.player.def, def0 + ranks * G.STRATA_DEF);
+    assert.equal(s.player.maxHp, hp0 + ranks * G.STRATA_HP);
   }
-  assert.ok(s.player.hp > 1, '成长同时回血');
+  s.floor--;G.buildFloor(s);descend();
+  assert.equal(s.growth.strataSteps,G.STRATA_STEP);
+  s.growth.strataSteps=G.STRATA_STEP*G.STRATA_CAP;
+  descend();
+  assert.equal(s.player.def,def0+G.STRATA_DEF);
+});
+
+test('深层普通怪与钥匙守卫维持在关底以下的生命量级', () => {
+  for (const difficulty of ['easy','normal','hard']) for (const floor of [25,38,49]) {
+    const s = atFloor(G.createRun(difficulty,912),floor);
+    assert.ok(find(s,'monster').every(t=>t.mob.maxHp<=105));
+    assert.ok(find(s,'elite').every(t=>t.mob.maxHp<=120));
+  }
+});
+
+test('血祭永久份额同层不能重刷，额外血祭只在当前主线层生效', () => {
+  const s=atFloor(G.createRun('normal',9),2);
+  s.player.hp=s.player.maxHp=80;
+  const base=s.player.atk;
+  G.altarChoose(s,find(s,'altar')[0].i,'blood');
+  assert.equal(s.player.atk,base+1);
+  assert.deepEqual(s.growth.bloodFloors,[2]);
+  atFloor(s,2);
+  const effective=G.atkOf(s);
+  G.altarChoose(s,find(s,'altar')[0].i,'blood');
+  assert.equal(G.atkOf(s),effective+1);
+  assert.equal(s.player.atk,base+1);
+  G.buildFloor(s);
+  assert.equal(G.atkOf(s),effective);
+});
+
+test('永久购买与遗物重掷封顶，拒绝时不扣钱', () => {
+  const s=fresh('normal',9);
+  s.player.gold=9999;
+  s.bought.elixir=G.GROWTH_LIMITS.elixir;
+  assert.ok(G.buy(s,'elixir').some(e=>e.type==='deny'));
+  assert.equal(s.player.gold,9999);
+  s.relicChoices=['strataOath','bombBag','focusBlade'];
+  s.growth.rerolls=G.RELIC_RUN_REROLLS;
+  assert.ok(G.rerollRelics(s).some(e=>e.type==='deny'));
+  assert.deepEqual(s.relicChoices,['strataOath','bombBag','focusBlade']);
+  assert.equal(s.player.gold,9999);
+});
+
+test('新遗物按操作和资源触发，不借机增加永久面板或移除其他遗物', () => {
+  const s=fresh('normal',9);
+  s.player.hp=8;s.player.maxHp=26;s.player.poison={turns:6,dmg:2};s.player.antidotes=1;
+  grant(s,'dregsTonic');grant(s,'lastFlask');grant(s,'dryBlade');grant(s,'focusBlade');
+  G.useAntidote(s);
+  assert.equal(s.player.hp,11);
+  const base=G.atkOf(s);
+  s.player.bombs=s.player.scrolls=0;s.player.focus=2;
+  assert.equal(G.atkOf(s),base+5,'空囊 +2、专注 +1、凝神刃 +2，可同时触发');
+  s.player.potions=1;
+  G.usePotion(s);
+  assert.equal(s.player.shield,2);
+  assert.equal(s.player.maxHp,26);
+  assert.ok(G.relicPool(s).some(r=>r.id==='strataOath'));
 });
 
 test('贪婪低语：只借本层 1 点防御，下行归还', () => {
@@ -3807,16 +4192,107 @@ test('探险家：翻地板有小概率额外发现宝箱，每层最多一只',
   assert.ok(found > 0, '30 层里应至少发现一只宝箱');
 });
 
-test('寻宝铃：每层额外一只宝箱', () => {
-  for (const diff of ['easy', 'normal', 'hard']) {
-    for (const f of [1, 5, 12, 30]) {
-      const s = G.createRun(diff, 200 + f);
-      grant(s, 'treasureBell');
-      s.floor = f; G.buildFloor(s); G.ensureBoard(s, 30);
-      assert.equal(s.plan.chests, G.RELIC_BELL_CHEST, `${diff} 第 ${f} 层由寻宝铃给箱`);
-      assert.equal(find(s, 'chest').length, G.RELIC_BELL_CHEST);
+test('寻宝铃按种子和深度低概率生成，重访及续档不刷新，累计最多四箱', () => {
+  let nonMultiple = 0, missingMultiple = 0, full = 0;
+  for(let seed=1;seed<=32;seed++){
+    const s=G.createRun('normal',seed);
+    grant(s,'treasureBell');
+    for(let f=1;f<=G.MAX_FLOOR;f++){
+      s.floor=f;
+      G.buildFloor(s); G.ensureBoard(s,30);
+      const found=find(s,'chest').length;
+      assert.ok(found<=G.RELIC_BELL_CHEST);
+      if(found&&f%3!==0)nonMultiple++;
+      if(!found&&f%3===0&&G.relicBellRemaining(s)>0)missingMultiple++;
+      if(found) {
+        const copy=G.deserialize(G.serialize(s));
+        assert.equal(G.relicBellRemaining(copy),G.relicBellRemaining(s));
+        G.buildFloor(copy); G.ensureBoard(copy,30);
+        assert.equal(find(copy,'chest').length,0);
+      }
+      if(f===G.MAX_FLOOR)assert.equal(found,0);
+      assert.ok(s.growth.bellFloors.length<=4);
     }
+    if(s.growth.bellFloors.length===4)full++;
+    assert.equal(G.relicBellRemaining(s),4-s.growth.bellFloors.length);
   }
+  assert.ok(nonMultiple>0 && missingMultiple>0 && full>0);
+});
+
+test('寻宝铃的出箱率按深度而非难度或重进次数变化', () => {
+  let hits=0;
+  for(let seed=1;seed<=1000;seed++){
+    const s=G.createRun('normal',seed);
+    s.floor=11;
+    grant(s,'treasureBell');
+    G.buildFloor(s);
+    hits+=s.plan.chests;
+  }
+  assert.ok(hits>=85&&hits<=155, String(hits));
+  assert.equal(G.RELIC_BELL_CHANCE,.12);
+});
+
+test('传说有独立低概率，不可用两件史诗升档且空普通池不会保送', () => {
+  const rates=[1,50].map(floor=>{
+    let count=0;
+    for(let seed=1;seed<=1200;seed++){
+      const s=G.createRun('normal',seed);
+      s.floor=floor;
+      G.offerRelics(s,[]);
+      count+=s.relicChoices.filter(id=>G.relicById(id).rarity==='legendary').length;
+    }
+    return count/3600;
+  });
+  assert.ok(rates.every(r=>r>=.005&&r<=.017),rates.join(','));
+  assert.equal(G.relicById('treasureBell').rarity,'legendary');
+  assert.equal(G.relicById('strataOath').rarity,'legendary');
+  const s=G.createRun('normal',3);
+  grant(s,'bastion'); grant(s,'momentum'); grant(s,'treasureBell');
+  assert.equal(G.exchangeTier(s,['bastion','momentum']),null);
+  assert.equal(G.exchangeTier(s,['treasureBell']),'legendary');
+  assert.ok(G.canExchangeRelics(s,['treasureBell']));
+  s.relics=G.RELICS.filter(r=>r.rarity!=='legendary').map(r=>r.id);
+  G.offerRelics(s,[]);
+  assert.equal(s.relicChoices,null);
+});
+
+test('新增基础遗物在地板拾取、空库存和进包时生效，不叠永久面板', () => {
+  const s=fresh('normal',21);
+  Object.assign(s.player,{hp:10,maxHp:30,potions:0,bombs:0});
+  grant(s,'patchWrap'); grant(s,'spareFuse');
+  const [a,b]=s.tiles.filter(t=>t.kind==='empty');
+  a.revealed=true;a.kind='potion';
+  b.revealed=true;b.kind='bomb';
+  G.tapTile(s,a.i);
+  G.tapTile(s,b.i);
+  assert.equal(s.player.hp,12);
+  assert.equal(s.player.potions,1);
+  assert.equal(s.player.bombs,2);
+  const n=s.player.scrolls,m=s.player.antidotes;
+  grant(s,'fieldKit');
+  assert.equal(s.player.scrolls,n+1);
+  assert.equal(s.player.antidotes,m+1);
+  assert.equal(s.player.maxHp,30);
+});
+
+
+test('猎人用完本章两个遗物发现名额后，仍能发现卷轴箱', () => {
+  let found = false;
+  for(let seed=1; seed<=250 && !found; seed++) {
+    const s=G.createRun('normal',seed);
+    G.chooseTalent(s,'treasureHunter');
+    s.growth.hunterChests[G.actOf(1)]=G.HUNTER_RELICS_PER_ACT;
+    const events=G.tapTile(s,30);
+    const e=events.find(e=>e.type==='chestFound');
+    if(!e)continue;
+    const n=s.player.scrolls;
+    assert.equal(s.tiles[e.i].chest.type,'hunterSupplies');
+    G.tapTile(s,e.i);
+    assert.equal(s.player.scrolls,n+1);
+    assert.equal(s.relicChoices,null);
+    found=true;
+  }
+  assert.ok(found);
 });
 
 test('没有宝藏猎人与寻宝铃时，普通层不刷宝箱', () => {
@@ -4121,11 +4597,92 @@ test('40 层：零理智也能解锁两道可见锁楔；普攻、炸弹和整�
   const restored = G.deserialize(G.serialize(s));
   assert.ok(restored && G.previewStrike(restored, boss.i).warded, '续局保留半血锁楔与零理智');
   G.setMode(s, 'bomb');
-  G.tapTile(s, inner.i);
+  const hp = s.player.hp, def = boss.mob.def;
+  s.player.shield = 3;
+  const blast = G.tapTile(s, inner.i);
+  assert.ok(blast.some(e=>e.type==='shieldAbsorb' && e.amount===3));
+  assert.equal(s.player.hp, hp-4);
+  assert.equal(boss.mob.def, def-4);
   assert.equal(s.player.bombs, 3);
   assert.equal(G.previewStrike(s, boss.i).warded, false);
   assert.ok(G.strike(s, boss.i).some(e => e.type === 'bossDown'));
   assert.equal(s.bossDown, true);
+});
+
+test('前两次关底按难度调整，非致命炸弹回击与预估相同而击杀时不回击', () => {
+  for(const floor of [10,20]) {
+    const bosses = ['easy','normal','hard'].map(d=>{
+      const s = G.createRun(d,170001);
+      atFloor(s,floor);
+      return find(s,'boss')[0].mob;
+    });
+    assert.ok(bosses[0].maxHp < bosses[1].maxHp && bosses[1].maxHp < bosses[2].maxHp);
+  }
+  const {s,boss} = arenaBossTest(10);
+  s.player.def = 0;
+  s.player.shield = 1;
+  const hp = s.player.hp;
+  const loss = G.bossBombRecoil(s,boss.mob);
+  assert.ok(loss>0);
+  G.setMode(s,'bomb'); G.tapTile(s,boss.i);
+  assert.equal(s.player.hp,hp-loss);
+  boss.mob.hp = 1;
+  G.setMode(s,'bomb');
+  assert.ok(!G.tapTile(s,boss.i).some(e=>e.type==='damage'));
+  assert.ok(s.bossDown);
+});
+
+test('深层 Boss 决斗内喝药占回合、承受回击；决斗外喝药不变', () => {
+  const {s,boss}=arenaBossTest(40);
+  Object.assign(s.player,{hp:50,maxHp:100,potions:4,shield:0,def:0});
+  let turns=s.stats.turns;
+  assert.ok(G.usePotion(s).some(e=>e.type==='heal'));
+  assert.equal(s.stats.turns,turns);
+  G.tapTile(s,s.tiles.find(t=>t.bossNode==='outerSeal').i);
+  G.strike(s,boss.i);
+  assert.equal(G.potionTurnCost(s),'counter');
+  turns=s.stats.turns;
+  s.player.shield=3;
+  const events=G.usePotion(s);
+  assert.equal(s.stats.turns,turns+1);
+  assert.ok(events.some(e=>e.type==='potionTurn'&&e.cost==='counter'));
+  assert.ok(events.some(e=>e.type==='shieldAbsorb'&&e.amount===3));
+  assert.ok(events.findIndex(e=>e.type==='heal')<events.findIndex(e=>e.type==='damage'));
+});
+
+test('核心过载公开选择：硬打先吃冲击，卷轴可消掉且不推进蓄力', () => {
+  const {s,boss}=arenaBossTest(50);
+  Object.assign(s.player,{hp:220,maxHp:250,atk:500,def:60,scrolls:2});
+  for(let i=0;i<4;i++) G.strike(s,boss.i);
+  assert.equal(boss.mob.phaseId,'core');
+  assert.ok(G.corePulseReady(boss.mob));
+  s.player.burn=s.player.poison=null;
+  s.player.shield=0;
+  const projected=G.previewStrike(s,boss.i);
+  assert.equal(projected.statusDamage,G.corePulsePower(s));
+  assert.ok(G.corePulseReady(boss.mob),'查询预演不消耗过载');
+  const saved=G.deserialize(G.serialize(s));
+  assert.ok(G.strike(saved,boss.i).some(e=>e.type==='bossPulse'),'斩杀也要先结算过载');
+  const events=G.dampenCorePulse(s);
+  assert.ok(events.some(e=>e.type==='bossPulseDamped'));
+  assert.equal(s.player.scrolls,1);
+  assert.equal(boss.mob.doomCharge,1);
+  assert.ok(!G.corePulseReady(boss.mob));
+  assert.ok(G.strike(s,boss.i).some(e=>e.type==='win'));
+});
+
+test('终局核心蓄力之后喝药推进终焉，不能靠嗑药冻结倒计时', () => {
+  const {s,boss}=arenaBossTest(50);
+  Object.assign(s.player,{hp:200,maxHp:250,potions:4,atk:500,def:60});
+  for(let i=0;i<4;i++) G.strike(s,boss.i);
+  assert.equal(boss.mob.phaseId,'core');
+  assert.equal(boss.mob.doomCharge,1);
+  boss.mob.doomCharge=G.HEART.core.doom-1;
+  assert.equal(G.potionTurnCost(s),'charge');
+  const events=G.usePotion(s);
+  assert.ok(events.some(e=>e.type==='heal'));
+  assert.ok(events.some(e=>e.type==='bossCharge'&&e.left===0));
+  assert.equal(s.deathCause,'doom');
 });
 
 test('30 层：同一个半血破绽按主题产生不同的徒手代价', () => {
@@ -4136,7 +4693,7 @@ test('30 层：同一个半血破绽按主题产生不同的徒手代价', () =>
     assert.equal(boss.mob.poison, 4);
     assert.equal(G.bossNodeReady(s, node), false);
     assert.ok(G.strike(s, boss.i).some(e => e.type === 'bossNodeLit'));
-    assert.equal(boss.mob.hp, 30);
+    assert.equal(boss.mob.hp, Math.ceil(boss.mob.maxHp / 2));
     assert.equal(G.previewStrike(s, boss.i).warded, true);
     G.tapTile(s, node.i);
     assert.equal(G.previewStrike(s, boss.i).warded, false);
@@ -4152,7 +4709,8 @@ test('30 层墓园：炸掉墓锚仍有复活；反震清空第一管血也必�
   G.strike(s, boss.i);
   G.setMode(s, 'bomb');
   G.tapTile(s, anchor.i);
-  assert.equal(boss.mob.reviveHp, 30);
+  const revive = Math.ceil(boss.mob.maxHp * G.GRAVE_REVIVE_PCT);
+  assert.equal(boss.mob.reviveHp, revive);
   s.player.atk = boss.mob.hp + boss.mob.def + G.SANITY_BREAKDOWN_ATK_PENALTY - 1;
   s.player.thorns = 1;
   const f = G.previewStrike(s, boss.i);
@@ -4161,7 +4719,7 @@ test('30 层墓园：炸掉墓锚仍有复活；反震清空第一管血也必�
   const events = G.strike(s, boss.i);
   assert.ok(events.some(e => e.type === 'revive'));
   assert.ok(!events.some(e => e.type === 'bossDown'));
-  assert.equal(boss.mob.hp, 30);
+  assert.equal(boss.mob.hp, revive);
   assert.equal(boss.mob.revived, true);
 });
 
@@ -4185,9 +4743,7 @@ test('结局：第 50 层击败大地心脏进入完美结局', () => {
   const boss = find(s, 'boss')[0];
   Object.assign(s.player, { hp: 9999, maxHp: 9999, atk: 9999, def: 999, sanity: 100, thorns: 0, freeKill: false });
   boss.mob.hp = 1;
-  G.strike(s, boss.i);
-  G.strike(s, boss.i);
-  G.strike(s, boss.i);
+  for(let i=0;i<5;i++) G.strike(s, boss.i);
   assert.equal(s.status, 'won');
   assert.equal(s.ending, 'perfect');
 

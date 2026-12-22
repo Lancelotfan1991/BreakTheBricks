@@ -1,4 +1,5 @@
 export type Rarity = 'common' | 'rare' | 'epic';
+export type RelicRarity = Rarity | 'legendary';
 export type RelicCat = 'explore' | 'combat' | 'supply' | 'pact';
 export type Region = 'base' | 'inferno' | 'totem' | 'grave';
 export type Race = 'beast' | 'ooze' | 'undead' | 'humanoid' | 'construct' | 'demon' | 'elemental' | 'dragon';
@@ -8,7 +9,7 @@ export type RemainsKind = 'corpse' | 'bones' | 'tomb';
 export type EventKind = ShopKind | RemainsKind;
 export type ShopItemId = 'potion' | 'scroll' | 'bomb' | 'shield' | 'antidote' | 'whet' | 'plate' | 'elixir' | 'pouch' | 'relic';
 
-export interface RelicDef { id: string; icon: string; cat: RelicCat; rarity: Rarity }
+export interface RelicDef { id: string; icon: string; cat: RelicCat; rarity: RelicRarity }
 export interface MobDef { id: string; icon: string; race: Race; hp: number; atk: number; def: number; min?: number; max?: number }
 export interface BossDef { id: string; icon: string; race: Race; hp: number; atk: number; def: number; xp?: number; gold?: number }
 export interface MobSkill { burn?: number; poison?: number }
@@ -33,7 +34,7 @@ export interface Meta { medals?: Record<string, boolean>; [k: string]: unknown }
 
 export interface RngState { rng: number }
 export interface TileLike { i: number; kind: string; revealed: boolean; n: number }
-export interface MobAttack { atk: number; mini?: boolean }
+export interface MobAttack { atk: number; mini?: boolean; armorPierce?: number }
 export interface CombatPlayer {
   hp: number; atk: number; def?: number; defPenalty?: number;
   takeMul: number; takeFlat: number; ambushMul?: number;
@@ -44,7 +45,7 @@ export interface CombatMob extends MobAttack {
   hp: number; maxHp: number; def: number;
   burn?: number; poison?: number; heartStage?: number;
   elite?: boolean; boss?: boolean; finalBoss?: boolean;
-  phaseId?: HeartPhaseId; doomCharge?: number;
+  phaseId?: HeartPhaseId; doomCharge?: number; phaseOpened?: boolean;
   reviveHp?: number; revived?: boolean;
   aura?: { atk: number; def: number } | null;
   xp: number; gold: number;
@@ -71,13 +72,16 @@ export interface Mob {
   id: string; icon: string; race: string; hp: number; maxHp: number; atk: number; def: number;
   xp: number; gold: number; burn: number; poison: number;
   elite: boolean; boss: boolean; mini: boolean;
-  finalBoss?: boolean; phaseId?: HeartPhaseId; heartStage?: number; doomCharge?: number;
+  armorPierce?: number;
+  finalBoss?: boolean; phaseId?: HeartPhaseId; heartStage?: number; doomCharge?: number; phaseOpened?: boolean; corePulseUsed?: boolean; recoveryCaught?: boolean;
   aura?: { atk: number; def: number } | null; reviveHp?: number; revived?: boolean;
   cut?: { def: number; atk: number }; shopkeeper?: boolean;
 }
 export interface Totem { charges?: number; dmg?: number; atk?: number; def?: number }
 export type BossNodeKind = 'furnace' | 'rift' | 'riftHeat' | 'riftTotem' | 'riftGrave' | 'outerSeal' | 'innerSeal';
+export type RiftRoom = 'swamp' | 'plaza' | 'treasure' | 'vault' | 'reliquary' | 'cinder';
 export interface Tile {
+  mimic?: boolean;
   bossNode?: BossNodeKind; bossNodeFlared?: boolean;
   i: number; kind: string; revealed: boolean; flagged: boolean; n: number; remainsLoot?: unknown;
   mob: Mob | null; used: boolean; chest: { type: string } | null; relicDrop: boolean; fire: boolean;
@@ -116,7 +120,17 @@ export interface GameState {
   trace?: { f: number; t: number; d: number; g: number }[];
   history?: { f: number; t: number; k: string; p: Record<string, unknown> | null }[];
   plan?: FloorPlan;
+  rift?: { room: RiftRoom; timeLeft?: number; home: BoardSnapshot } | null;
+  riftSeen?: RiftRoom[];
+  riftUsedFloors?: number[]; exchangeUsedFloors?: number[];
+  floorBuildAt?: number; floorBuildChoices?: string[] | null; mastery?: Record<string, number>;
+  floorBombRebate?: number;
+  growth: { frontier: number; bloodFloors: number[]; bloodFocus: boolean; bellFloors: number[]; hunterChests: number[];
+    strataSteps: number; healerHp: number; rerolls: number };
+  tradedRelics?: string[];
+  relicGrants?: Record<string, { atk: number; def: number; hp: number; flags: number }>;
 }
+export type BoardSnapshot = Pick<GameState, 'tiles' | 'generated' | 'hasKey' | 'stairsFound' | 'stairsIndex' | 'bossDown' | 'flags' | 'solved' | 'solvedFlags' | 'chestFound' | 'hazardClock' | 'plan'> & { shield: number; firstKill: boolean; bombRebate: number };
 export interface ShopItem { id: ShopItemId; icon: string; base: number }
 
 export interface OpenOpts { force?: boolean; silent?: boolean; safe?: boolean; noFlood?: boolean }

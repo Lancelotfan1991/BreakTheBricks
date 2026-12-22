@@ -1,6 +1,26 @@
 import { t as tr } from '../../i18n.js';
 import type { LevelStat, TalentDef, Meta, Rarity } from '../types.js';
 
+export const MASTERY_SLOT_CAP = 3;
+export const MASTERY_CARDS = {
+  fieldNotes: { path: 'survey', icon: 'scroll', cap: 0 },
+  stipend: { path: 'survey', icon: 'coin', cap: 0 },
+  deduction: { path: 'survey', icon: 'flag', cap: 4 },
+  foresight: { path: 'survey', icon: 'shield', cap: 3 },
+  edge: { path: 'duel', icon: 'sword', cap: 5 },
+  stamina: { path: 'duel', icon: 'heart', cap: 0 },
+  freshGuard: { path: 'duel', icon: 'shield', cap: 0 },
+  aftercare: { path: 'duel', icon: 'fang', cap: 3 },
+  charges: { path: 'blast', icon: 'bomb', cap: 0 },
+  fieldChemist: { path: 'blast', icon: 'venom', cap: 0 },
+  powder: { path: 'blast', icon: 'flame', cap: 5 },
+  salvage: { path: 'blast', icon: 'sparkle', cap: 2 },
+} as const;
+export type MasteryId = keyof typeof MASTERY_CARDS;
+export const MASTERY_PATHS = ['survey', 'duel', 'blast'] as const;
+export const masteryName = (id: string) => tr('mastery.' + id + '.name');
+export const masteryDesc = (id: string) => tr('mastery.' + id + '.desc');
+
 export const LEVEL_DRAW_COUNT = 3;
 export const LEVEL_REROLL_BASE = 4;     // 本批首次重置的金币
 export const LEVEL_REROLL_STEP = 4;     // 每次重置的涨价

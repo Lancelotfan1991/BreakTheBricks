@@ -90,7 +90,7 @@ test('职业卡片沿用规则层数值，且不残留占位符', () => {
   assert.ok(desc('brawler').includes('每击败 ' + G.BRAWLER_EVERY + ' 个'));
   assert.ok(desc('brawler').includes('生命上限 +' + G.BRAWLER_HP));
   assert.ok(desc('healer').includes('额外回复 ' + G.HEALER_POTION_HEAL + ' 点'));
-  assert.ok(desc('healer').includes('获得 ' + G.HEALER_POTION_MAXHP + ' 点生命上限'));
+  assert.ok(desc('healer').includes('生命上限永久 +' + G.HEALER_POTION_MAXHP));
   for (const talent of G.TALENTS) assert.doesNotMatch(G.talentDesc(talent), /\{\w+\}/);
 });
 

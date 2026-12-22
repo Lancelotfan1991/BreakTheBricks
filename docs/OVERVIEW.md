@@ -15,7 +15,7 @@
 | 这是什么 | 竖屏手机浏览器游戏：**扫雷 × Roguelite 地牢**。50 层、5 个章节、每 10 层一个 Boss（后两章为隐藏区域），一层就是一个 7×9 的扫雷盘。 |
 | 技术栈 | 原生 JS ES Module，**无构建、无框架、无打包**。`index.html` 直接 `<script type="module" src="src/main.js">`（`index.html:172`）。 |
 | 怎么跑起来 | `npm run dev` → `node tools/serve.mjs` → <http://localhost:5173>（`tools/serve.mjs:6`，`PORT` 环境变量可改）。也可用任意静态服务器直接托管 `public/`。 |
-| 怎么测 | `npm test`（`node --test` 跑 3 个测试文件，200 条）；`npm run sim`（AI 自动打 600 局，看胜率/平衡）。 |
+| 怎么测 | `npm test` 运行逻辑回归；`npm run sim` 默认自动打 96 局，逐局输出体验诊断。 |
 | 怎么发 | Web/PWA：`npm run deploy`（Cloudflare Pages，`wrangler.toml` 指向 `public`）。安卓：`npm run apk`（Capacitor 壳，产物在 `dist/`）。 |
 | 代码怎么分层 | `game.js` 纯逻辑（无 DOM，Node 可 import）；`ui.js` 全部 DOM 与交互；`i18n.js` + `locales/` 文案；`audio.js`/`fx.js` 表现层；`styles.css` 单文件样式。 |
 | 改东西最常去的三处 | 数值与规则 → `game.js` 顶部常量区与 `BAL`；界面 → `ui.js` 的 `renderHud`/`open*`；文案 → `zh-CN.js`。 |
@@ -581,16 +581,13 @@ node --test tests/game.test.mjs tests/machines.test.mjs tests/i18n.test.mjs
 
 ### 7.2 `npm run sim`
 
-```
-node tests/simulate.mjs 200                          # npm run sim
-node tests/simulate.mjs 300 normal reason            # 指定难度/构筑
-node tests/simulate.mjs 1 trace normal 12345         # 逐步打印一局的走法
+```powershell
+npm run --silent sim                             # 96 局；4 职业 × 3 难度 × 8 种子
+npm run --silent sim -- trace normal 170001 healer # 回放一局的动作与复盘
+npm run --silent sim:legacy                       # 旧推理流/体魄流基准，只有统计
 ```
 
-- 机器人会：演绎安全格、按「数字 − 已插旗」插旗、算预演决定打不打、买补给/遗物、炸机关、识破后收尾、下层。
-- 默认输出的每一行是「构筑/职业 + 难度」一档：胜率、平均层数、等级、遗物数、血上限、攻防、操作数、受伤、偷袭次数、识破次数（旗数/完美数）、主题分布、卡死数、层数直方图。
-- 参数顺序：`[runs] [difficulty] [build] [talent]`；`build ∈ reason|body`（缺省混合），`talent` 缺省 `gladiator`；`difficulty` 缺省时三档全跑（`npm run sim` 实际是 3×200=600 局）。
-- 用法：改完数值跑一遍，对比胜率与「平均层数」；`卡死` 必须为 0（有卡死说明规则出现死锁）。
+主模拟器每局输出随机性、丰富度、独特性、趣味性四项诊断分。低于 6 分附操作证据和建议；批末输出通关、低分原因分布及乱流频率。用法及口径见 [乱流频率与逐局模拟复盘](RIFT-PLAYTEST-REVIEW.md)。
 
 ### 7.3 浏览器 / 无头验证
 

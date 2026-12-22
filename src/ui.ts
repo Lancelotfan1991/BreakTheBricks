@@ -97,9 +97,11 @@ function fitBoard() {
   const r = el.wrap.getBoundingClientRect();
   const cs = getComputedStyle(el.frame);
   const pad = parseFloat(cs.paddingLeft) * 2 + parseFloat(cs.borderLeftWidth) * 2;
-  const gap = 4;
-  const t = Math.floor(Math.min((r.width - pad - gap * (G.COLS - 1)) / G.COLS, (r.height - pad - gap * (G.ROWS - 1)) / G.ROWS));
-  const size = Math.max(26, Math.min(64, t));
+  const { cols, rows } = G.boardSizeOf(state!);
+  const gap = cols > G.COLS ? 3 : 4;
+  const t = Math.floor(Math.min((r.width - pad - gap * (cols - 1)) / cols, (r.height - pad - gap * (rows - 1)) / rows));
+  const size = Math.max(cols > G.COLS ? 18 : 26, Math.min(64, t));
+  el.board.style.setProperty('--board-cols', String(cols));
   document.documentElement.style.setProperty('--tile', size + 'px');
   document.documentElement.style.setProperty('--gap', gap + 'px');
 }
@@ -127,7 +129,7 @@ function buildBoard() {
   el.board.innerHTML = '';
   tiles = [];
   const frag = document.createDocumentFragment();
-  for (let i = 0; i < G.SIZE; i++) {
+  for (let i = 0; i < state!.tiles.length; i++) {
     const b = document.createElement('button') as TileButton;
     b.className = 'tile tile-hidden';
     b.type = 'button';
@@ -172,7 +174,7 @@ const iconNum = (n: number) => (n || !state!.solved) ? numBadge(n) : '';
 function tileView(t: Tile): TileView {
   const S = state!;
   const rev = t.revealed;
-  let cls = 'tile', inner = '', n = 0, label = G.tileLabel(t);
+  let cls = 'tile', inner = '', n = 0, label = G.tileLabel(t, S);
   if (!rev) {
     cls += t.flagged ? ' tile-hidden tile-flag' : ' tile-hidden';
     if (t.kind === 'wall') {
@@ -186,7 +188,8 @@ function tileView(t: Tile): TileView {
       cls += ' tile-scout';
       inner = '<span class="tile-scout-mark">!</span>';
     } else if (t.flagged) inner = svg('flag');
-    label = tr('ui.board.pos', { row: Math.floor(t.i / G.COLS) + 1, col: (t.i % G.COLS) + 1, label });
+    const { cols } = G.boardSizeOf(S);
+    label = tr('ui.board.pos', { row: Math.floor(t.i / cols) + 1, col: (t.i % cols) + 1, label });
     return { cls, inner, n, label };
   }
   cls += ' tile-rev';
@@ -195,6 +198,13 @@ function tileView(t: Tile): TileView {
     cls += ' tile-wall-open';
     n = t.n;
     inner = svg('wall') + iconNum(n);
+    return { cls, inner, n, label };
+  }
+  if (!t.used && (t.kind === 'rift' || t.kind === 'riftExit' || t.kind === 'exchange')) {
+    cls += ' tile-rift-event tile-pick' + (t.kind === 'riftExit' && !G.riftExitReady(S) ? ' tile-rift-locked' : '');
+    n = t.n;
+    inner = svg(t.kind === 'exchange' ? 'relic' : t.kind === 'riftExit' ? 'stairs' : 'gate') + iconNum(n);
+    if (t.kind === 'riftExit' && !G.riftExitReady(S)) inner += '<span class="boss-node-signal">' + svg('lock') + '</span>';
     return { cls, inner, n, label };
   }
   if (t.kind === 'bossNode') {
@@ -264,7 +274,19 @@ function tileView(t: Tile): TileView {
   }
   if (!t.used) {
     if (t.kind === 'trap') { cls += ' tile-trap'; n = t.n; inner = svg('trap') + iconNum(n); return { cls, inner, n, label }; }
-    if (t.kind === 'chest') { cls += ' tile-chest tile-pick'; inner = svg('chest'); return { cls, inner, n, label }; }
+    if (t.kind === 'chest') {
+      const type = t.chest?.type;
+      const offering = G.riftOffering(S, t.i);
+      if (offering) {
+        cls += ' tile-rift-event tile-pick' + (offering.canPay ? '' : ' tile-rift-locked');
+        const icon = offering.type === 'bellBlood' ? 'heart' : offering.type === 'bellGold' ? 'coin' : 'bomb';
+        inner = svg(icon) + '<b class="rift-cost">' + offering.cost + '</b>';
+        return { cls, inner, n, label };
+      }
+      cls += ' tile-chest tile-pick' + (type?.startsWith('vault') ? ' tile-rift-event' : '');
+      inner = svg(type === 'vaultRelic' ? 'sword' : type === 'vaultSupply' ? 'potion' : type === 'vaultGold' ? 'coin' : 'chest');
+      return { cls, inner, n, label };
+    }
     if (t.kind === 'potion') { cls += ' tile-potion tile-pick'; inner = svg('potion'); return { cls, inner, n, label }; }
     if (t.kind === 'bomb') { cls += ' tile-bomb tile-pick'; inner = svg('bomb'); return { cls, inner, n, label }; }
     if (t.kind === 'scroll') { cls += ' tile-scroll tile-pick'; inner = svg('scroll'); return { cls, inner, n, label }; }
@@ -301,7 +323,7 @@ function tileView(t: Tile): TileView {
 
 function renderBoard(popSet?: Set<number>) {
   const S = state!;
-  for (let i = 0; i < G.SIZE; i++) {
+  for (let i = 0; i < state!.tiles.length; i++) {
     const t = S.tiles[i], b = tiles[i];
     const held = solveHold && solveHold.get(i);
     const v = held || tileView(t);
@@ -312,6 +334,7 @@ function renderBoard(popSet?: Set<number>) {
       b.innerHTML = v.inner;
       b.dataset.n = v.n ? String(v.n) : '';
       b.setAttribute('aria-label', v.label);
+      b.title = t.revealed && (t.chest?.type.startsWith('vault') || G.riftOffering(state!, t.i) || t.kind === 'riftExit') ? v.label : '';
       b._sig = sig;
       // 数字变小是「你刚探明了那处威胁」的结果，闪一下让玩家看见因果，而不是以为数字丢了
       if (shifted) {
@@ -410,8 +433,14 @@ function renderHud() {
   const S = state!;
   const p = S.player;
   el.floorNum.textContent = String(S.floor);
-  el.floorName.textContent = G.floorName(S.floor);
-  el.floorSub.textContent = tr('ui.hud.depth', { n: S.floor });
+  el.floorName.textContent = S.rift ? G.riftName(S.rift.room) : G.floorName(S.floor);
+  el.wrap.dataset.rift = S.rift?.room ?? '';
+  document.body.classList.toggle('boss-duel-active', G.bossFightIndex(S) >= 0);
+  el.floorSub.textContent = S.rift?.room === 'vault' ? tr('ui.rift.vaultHint')
+    : S.rift?.room === 'swamp' ? tr('ui.rift.swampHint')
+    : S.rift?.room === 'reliquary' ? tr('ui.rift.reliquaryHint')
+    : S.rift?.room === 'cinder' ? tr(S.rift.timeLeft ? 'ui.rift.cinderHint' : 'ui.rift.cinderCold', { n: S.rift.timeLeft ?? 0 })
+    : tr('ui.hud.depth', { n: S.floor });
   const pct = Math.max(0, p.hp / G.maxHpOf(p));
   el.hpFill.style.transform = `scaleX(${pct})`;
   el.hpText.textContent = `${p.hp} / ${G.maxHpOf(p)}`;
@@ -611,7 +640,8 @@ function openRelicDraw() {
     </button>`;
   }).join('');
   const rerollCost = G.relicRerollCost(S);
-  const rerollTx = rerollCost > 0 ? tr('ui.relic.reroll', { gold: rerollCost }) : tr('ui.relic.reroll.free');
+  const rerollsLeft = G.relicRerollsLeft(S);
+  const rerollTx = rerollCost > 0 ? tr('ui.relic.reroll', { gold: rerollCost, left: rerollsLeft }) : tr('ui.relic.reroll.free', { left: rerollsLeft });
   openSheet('relic', `
     <div class="sheet-head">
       <div><h2 class="sheet-title">${tr('ui.relic.draw.title')}</h2><p class="sheet-sub">${tr('ui.relic.draw.sub', { n: S.relics.length })}</p></div>
@@ -619,7 +649,7 @@ function openRelicDraw() {
     </div>
     <div class="rcards">${cards}</div>
     <div class="sheet-actions">
-      <button class="btn btn-primary" data-sheet="reroll" ${S.player.gold >= rerollCost ? '' : 'disabled'}>${svg('coin')}<span>${rerollTx}</span></button>
+      <button class="btn btn-primary" data-sheet="reroll" ${S.player.gold >= rerollCost && rerollsLeft > 0 ? '' : 'disabled'}>${svg('coin')}<span>${rerollTx}</span></button>
       <button class="btn btn-ghost" data-sheet="codex">${svg('relic')}<span>${tr('ui.relic.codex.btn')}</span></button>
     </div>`);
 }
@@ -707,13 +737,16 @@ function openBonus() {
     .map((st) => `<div class="opt"><span class="opt-ic">${svg(st.icon)}</span>
       <span class="opt-tx"><b>${G.levelStatName(st)}</b><span>${G.levelBonusValue(S, st.id)}</span></span></div>`)
     .join('');
+  const masteryRows = Object.entries(G.MASTERY_CARDS).filter(([id]) => G.masteryRank(S,id) > 0).map(([id,card]) =>
+    `<div class="opt mastery-card mastery-${card.path}"><span class="opt-ic">${svg(card.icon)}</span><span class="opt-tx"><b>${G.masteryName(id)} · ×${G.masteryRank(S,id)}</b><span>${G.masteryDesc(id)}</span></span></div>`).join('');
   openSheet('bonus', `
     <div class="sheet-head">
       <div><h2 class="sheet-title">${tr('ui.bonus.title')}</h2><p class="sheet-sub">${tr('ui.bonus.sub', { n: G.levelBonusCount(S), lv: S.player.lv })}</p></div>
       <button class="icon-btn sheet-close" data-sheet="close" aria-label="${tr('ui.btn.close')}">${svg('close')}</button>
     </div>
     ${talentRow}
-    ${rows || (t ? '' : `<p class="log-empty">${tr('ui.bonus.empty')}</p>`)}
+    ${masteryRows}
+    ${rows || (t || masteryRows ? '' : `<p class="log-empty">${tr('ui.bonus.empty')}</p>`)}
 <div class="sheet-actions"><button class="btn btn-primary btn-lg" data-sheet="close">${tr('ui.btn.close')}</button></div>`);
 }
 
@@ -832,7 +865,7 @@ function openCodex() {
       <span class="cx-ic">${svg(r.icon)}</span>
       <span class="cx-tx">
         <b>${G.relicName(r)}<i class="cx-rar">${G.rarityName(r.rarity)}</i>${has ? `<i class="cx-own">${tr('ui.codex.own')}</i>` : ''}</b>
-        <span class="cx-desc">${G.relicDesc(r)}</span>
+        <span class="cx-desc">${G.relicDesc(r)}${has && S && r.id === 'treasureBell' ? ' ' + tr('ui.relic.bellLeft', { n: G.relicBellRemaining(S) }) : ''}</span>
         <span class="cx-fl">${G.relicFlavor(r)}</span>
       </span>
     </div>`;
@@ -1138,6 +1171,8 @@ function consume(events: GameEvent[]) {
       }
       case 'deny': audio.play('deny'); break;
       case 'locked': audio.play('locked'); toast(tr(e.boss ? 'ui.toast.locked.boss' : 'ui.toast.locked'), 'bad'); break;
+      case 'bossEngage': fx.flash('boss'); fx.shake(el.board); fx.haptic('heavy'); toast(tr('ui.boss.duel.lock'), 'warn'); break;
+      case 'bossOpening': toast(tr('ui.boss.openingUsed'), 'warn'); break;
       case 'bossWard': audio.play('deny'); toast(tr('ui.boss.node.blocked'), 'warn'); break;
       case 'bossNodeLit': { const c = tileCenter(e.i); fx.magic(c.x, c.y); toast(tr('ui.boss.node.lit'), 'magic'); break; }
       case 'bossNodeClear': { const c = tileCenter(e.i); fx.magic(c.x, c.y); break; }
@@ -1145,7 +1180,7 @@ function consume(events: GameEvent[]) {
       case 'chord': audio.play('open'); fx.haptic('medium'); break;
       case 'chordHint': {
         audio.play('deny');
-        for (const j of G.neighbors(e.i)) if (!S.tiles[j].revealed) { tiles[j].classList.add('hint'); setTimeout(() => tiles[j].classList.remove('hint'), 1500); }
+        for (const j of G.neighbors(e.i, G.boardSizeOf(S))) if (!S.tiles[j].revealed) { tiles[j].classList.add('hint'); setTimeout(() => tiles[j].classList.remove('hint'), 1500); }
         break;
       }
       case 'mode': audio.play('ui'); break;
@@ -1176,8 +1211,9 @@ function presentAction(events: GameEvent[]): boolean {
 function apply(events: GameEvent[], opts: { keepSheet?: boolean } = {}) {
   const S = state!;
   maybeSaveLog();
+  if (events.some(e => e.type === 'riftTravel')) { resetBossUi(); buildBoard(); }
   if (!presentAction(events)) return;
-  if (events.some((e) => e.type === 'descend' || e.type === 'doorUse')) return descendSequence();
+  if (events.some((e) => e.type === 'descend' || e.type === 'doorUse' || e.type === 'riftTravel')) return descendSequence();
   const sv = events.find((e) => e.type === 'solved') as FxEvent | undefined;
   // 抽屉会盖住棋盘，这时候逐格回放没人看得见，直接落到终态
   if (sv && !S.levelChoices && !S.relicChoices && S.pendingCombat < 0 && S.pendingAltar < 0) return solveSequence(sv);
@@ -1222,6 +1258,8 @@ function openDrawers() {
   const S = state!;
   // 天赋没选之前整局锁定，优先级高于一切抽屉
   if (S.talentPending) { openTalentDraw(); return true; }
+  if (G.bossFightIndex(S) >= 0) { openCombat(G.bossFightIndex(S)); return true; }
+  if (S.floorBuildChoices) { openMastery(); return true; }
   if (S.levelChoices) { openLevelDraw(); return true; }
   if (S.relicChoices) { openRelicDraw(); return true; }
   if (S.pendingCombat >= 0) { openCombat(S.pendingCombat); return true; }
@@ -1238,7 +1276,7 @@ function openDrawers() {
   return false;
 }
 
-function guard() { const S = state; return busy || !S || S.status !== 'playing' || !!S.levelChoices || !!S.talentPending; }
+function guard() { const S = state; return busy || !S || S.status !== 'playing' || !!S.levelChoices || !!S.floorBuildChoices || !!S.talentPending; }
 
 function doTap(i: number) {
   const S = state!;
@@ -1359,7 +1397,11 @@ function playExchangeFx(f: ForecastResult, b: ExchangeSnap) {
 }
 
 function hideCombatPop() {
-  if (el.combatPop) { el.combatPop.hidden = true; el.combatPop.innerHTML = ''; }
+  if (el.combatPop) {
+    el.combatPop.hidden = true; el.combatPop.innerHTML = '';
+    el.combatPop.classList.remove('cpop-boss-duel');
+    el.combatPop.removeAttribute('aria-modal'); el.combatPop.removeAttribute('aria-label'); el.combatPop.removeAttribute('role');
+  }
 }
 
 // 战斗气泡：贴着怪物的格子弹出来，只给这一场要用的东西
@@ -1371,6 +1413,15 @@ function openCombat(i: number) {
   const totalTake = f.statusDamage + f.take + f.capLoss;
   const totalAbsorb = f.statusAbsorb + f.absorb;
   const forced = S.forcedCombat === i;
+  const duel = G.bossFightIndex(S) === i;
+  const wasDuel = el.combatPop.classList.contains('cpop-boss-duel');
+  el.combatPop.classList.toggle('cpop-boss-duel', !!m.boss);
+  if (m.boss) {
+    el.combatPop.dataset.duelTone = m.id === 'swampCrawler' ? 'mire' : m.id === 'kingdomGuard' ? 'gold' : m.finalBoss ? 'heart' : 'blood';
+    el.combatPop.setAttribute('role', 'dialog');
+    el.combatPop.setAttribute('aria-label', G.mobDisplayName(m));
+    if (duel) el.combatPop.setAttribute('aria-modal', 'true');
+  }
   const tag = t.kind === 'boss' ? tr('ui.combat.tag.boss')
     : t.kind === 'mini' ? tr('ui.combat.tag.mini')
       : t.kind === 'elite' ? tr('ui.combat.tag.elite') : '';
@@ -1413,6 +1464,10 @@ function openCombat(i: number) {
   const nodes = m.boss ? S.tiles.filter(v => v.kind === 'bossNode') : [];
   const activeNode = nodes.find(v => G.bossNodeReady(S, v));
   const upcoming = activeNode ?? nodes[0];
+  const recoveryCost = p.potions > 0 ? G.potionTurnCost(S) : null;
+  const corePulse = duel && G.corePulseReady(m);
+  const openingHint = m.finalBoss && Number.isFinite(G.heartOpeningCap(m)) ? tr('ui.boss.heartOpening') : '';
+  const blastHint = m.finalBoss ? tr('ui.boss.heartBombs') : m.boss && !S.rift ? tr('ui.boss.bombRecoil', { pierce: Math.round(G.mobPierce(m) * 100) }) : '';
   const arenaHint = upcoming ? tr('ui.boss.node.hint.' + upcoming.bossNode)
     : m.id === 'totemColossus' && S.tiles.some(v => v.kind.startsWith('totem') && !v.used) ? tr('ui.boss.node.hint.totemColossus') : '';
   const auraNote = m.aura ? tr('ui.combat.aura', { atk: m.aura.atk, def: m.aura.def }) : '';
@@ -1425,7 +1480,10 @@ function openCombat(i: number) {
   if (p.defBreak) stTags.push(tr('ui.status.defBreak', { n: p.defBreak.turns }));
   if (p.focus > 0) stTags.push(tr('ui.status.focus', { n: p.focus }));
   if (p.antidotes > 0) stTags.push(tr('ui.status.antidote', { n: p.antidotes }));
+  const duelTargets = duel ? nodes.filter(v => G.bossNodeReady(S, v)) : [];
+  const canDetox = p.antidotes > 0 && p.poison;
   el.combatPop.innerHTML = `
+    ${m.boss ? `<div class="duel-banner">${svg(m.icon)}<div><small>${tr(duel ? 'ui.boss.duel.lock' : 'ui.boss.duel.entry')}</small><b>${G.mobDisplayName(m)}</b></div></div>` : ''}
     <div class="cpop-head">
       <b class="cpop-name">${G.mobName(m)}</b>
       ${tag ? `<span class="cpop-tag">${tag}</span>` : ''}
@@ -1461,13 +1519,23 @@ function openCombat(i: number) {
     ${f.lethal && !forced && !f.doomLethal ? `<p class="cpop-warn">${tr('ui.combat.once.lethal', { take: f.take, hp: p.hp })}</p>` : ''}
     ${auraNote ? `<p class="cpop-warn">${auraNote}</p>` : ''}
     ${arenaHint ? `<p class="cpop-warn heart">${arenaHint}</p>` : ''}
+    ${openingHint ? `<p class="cpop-warn heart">${openingHint}</p>` : ''}
+    ${blastHint ? `<p class="cpop-warn">${blastHint}</p>` : ''}
+    ${corePulse ? `<div class="duel-tools"><p class="cpop-warn heart">${tr('ui.boss.corePulse', { n: G.corePulsePower(S) })}</p>${p.scrolls>0 ? `<button class="cpop-act" data-sheet="corePulse" data-i="${i}">${svg('scroll')}${tr('ui.boss.corePulseButton')}</button>` : ''}</div>` : ''}
+    ${recoveryCost ? `<p class="cpop-warn">${tr('ui.potionTurn.' + recoveryCost)}</p>` : ''}
     ${ambushNote ? `<p class="cpop-warn">${ambushNote}</p>` : ''}
     ${f.revive ? `<p class="cpop-warn">${tr('ui.combat.once.revive', { hp: m.reviveHp, take: f.take })}</p>` : ''}
+    ${duelTargets.map(node => `<div class="duel-tools"><button class="cpop-act go" data-sheet="duelNode" data-i="${node.i}">${tr('ui.boss.duel.node', { name: G.tileLabel(node) })}</button>${p.bombs > 0 ? `<button class="cpop-act" data-sheet="duelNodeBomb" data-i="${node.i}">${svg('bomb')}${tr('ui.boss.duel.nodeBomb')}</button>` : ''}</div>`).join('')}
     <div class="cpop-acts">
       <button class="cpop-act ${f.warded || f.lethal && !forced ? 'danger' : 'go'}" data-sheet="attack" data-i="${i}">${svg('sword')}<span>${tr(act)}</span></button>
-      ${p.bombs > 0 ? `<button class="cpop-act" data-sheet="bomb" data-i="${i}">${svg('bomb')}<b>${p.bombs}</b></button>` : ''}
+      ${p.bombs > 0 ? `<button class="cpop-act" data-sheet="bomb" data-i="${i}" aria-label="${tr('ui.boss.duel.bomb')}">${svg('bomb')}<b>${p.bombs}</b></button>` : ''}
+      ${m.boss && p.potions > 0 ? `<button class="cpop-act" data-sheet="potion" data-i="${i}" aria-label="${tr('ui.boss.duel.potion')}" ${p.hp >= G.maxHpOf(p) ? 'disabled' : ''}>${svg('potion')}<b>${p.potions}</b></button>` : ''}
+      ${duel && canDetox ? `<button class="cpop-act" data-sheet="duelAntidote" data-i="${i}">${tr('ui.boss.duel.detox')}</button>` : ''}
+      ${m.boss && !duel ? `<button class="cpop-act" data-sheet="skip">${tr('ui.boss.duel.previewClose')}</button>` : ''}
     </div>`;
   el.combatPop.hidden = false;
+  if (m.boss) { el.combatPop.style.removeProperty('left'); el.combatPop.style.removeProperty('top'); }
+  if (duel && (!wasDuel || !el.combatPop.contains(document.activeElement))) (el.combatPop.querySelector<HTMLElement>('button:not(:disabled)'))?.focus({preventScroll:true});
   placeCombatPop(i);
 }
 
@@ -1486,7 +1554,7 @@ function boardShift() {
 function placeCombatPop(i: number) {
   const node = el.combatPop;
   const tile = document.querySelectorAll('#board .tile')[i] as HTMLElement | undefined;
-  if (!node || node.hidden || !tile) return;
+  if (!node || node.hidden || !tile || node.classList.contains('cpop-boss-duel')) return;
   const raw = tile.getBoundingClientRect();
   const sh = boardShift();
   const r = { left: raw.left - sh.x, right: raw.right - sh.x, top: raw.top - sh.y, bottom: raw.bottom - sh.y, width: raw.width };
@@ -1519,7 +1587,7 @@ function openAltar(i: number) {
           : '';
     return `<button class="opt" data-sheet="altar" data-i="${i}" data-choice="${o.id}" ${dis ? 'disabled' : ''}>
       <span class="opt-ic">${svg(o.icon)}</span>
-      <span class="opt-tx"><b>${G.altarName(o)}</b><span>${G.altarDesc(o)}${dis ? why : ''}</span></span>
+      <span class="opt-tx"><b>${G.altarName(o)}</b><span>${G.altarDesc(o, S)}${dis ? why : ''}</span></span>
     </button>`;
   }).join('');
   openSheet('altar', `
@@ -1568,17 +1636,49 @@ function openTheme() {
   audio.play('altar');
 }
 
+function openMastery() {
+  const S = state!;
+  const choices = S.floorBuildChoices ?? [];
+  if (!choices.length) return;
+  const options = choices.map(id => {
+    const card = G.MASTERY_CARDS[id as keyof typeof G.MASTERY_CARDS];
+    const rank = G.masteryRank(S, id);
+    const level = card.cap ? tr('ui.mastery.rank', { n: rank + 1, cap: card.cap }) + (rank ? '' : ' · ' + tr('ui.mastery.slotCost')) : tr('ui.mastery.repeat');
+    return `<button class="opt mastery-card mastery-${card.path}" data-sheet="mastery" data-id="${id}"><span class="opt-ic">${svg(card.icon)}</span><span class="opt-tx"><b>${G.masteryName(id)}</b><span>${G.masteryDesc(id)}</span><small>${tr('mastery.path.' + card.path)} · ${level}</small></span></button>`;
+  }).join('');
+  openSheet('mastery', `<div class="sheet-head"><div><h2 class="sheet-title">${tr('ui.mastery.title')}</h2><p class="sheet-sub">${tr('ui.mastery.sub', { floor: S.floor })}</p></div></div><p class="help-p">${tr('ui.mastery.slots', { n: G.masterySlotsUsed(S), cap: G.MASTERY_SLOT_CAP })}</p>${options}`, true);
+}
+
+let heldForExchange: string[] = [];
+function openExchange(i: number, preserve = false) {
+  const S = state!;
+  if (!preserve) heldForExchange = [];
+  const tier = G.exchangeTier(S, heldForExchange);
+  const ready = G.canExchangeRelics(S, heldForExchange);
+  const rows = S.relics.map(id => {
+    const r = G.relicById(id)!;
+    const picked = heldForExchange.includes(id);
+    return `<button class="opt opt-sm exchange-item" aria-pressed="${picked}" data-sheet="exchangePick" data-i="${i}" data-id="${id}" ${!picked && heldForExchange.length >= 2 ? 'disabled' : ''}><span class="opt-ic">${svg(r.icon)}</span><span class="opt-tx"><b>${G.relicName(r)}</b><span>${G.rarityName(r.rarity)} · ${G.relicDesc(r)}</span></span></button>`;
+  }).join('');
+  const status = tier ? tr(ready ? 'ui.exchange.result' : 'ui.exchange.poolEmpty', { tier: G.rarityName(tier) })
+    : tr(heldForExchange.length === 2 ? 'ui.exchange.maxTier' : 'ui.exchange.choose');
+  openSheet('exchange', `<div class="sheet-head"><div><h2 class="sheet-title">${tr('tile.exchange')}</h2><p class="sheet-sub">${tr('ui.exchange.rules')}</p></div><button class="icon-btn sheet-close" data-sheet="close" aria-label="${tr('ui.btn.close')}">${svg('close')}</button></div>
+    <p class="help-p">${status}</p>${rows || `<p class="help-p">${tr('ui.exchange.empty')}</p>`}
+    <div class="sheet-actions"><button class="btn btn-primary" data-sheet="exchangeCommit" data-i="${i}" ${ready ? '' : 'disabled'}>${tr('ui.exchange.commit')}</button></div>`);
+}
+
 function openEvent(i: number) {
   const S = state!;
   const t = S.tiles[i], p = S.player;
   const kind = t.kind;
+  if (kind === 'exchange') { openExchange(i); return; }
   if ((G.REMAINS_KINDS as string[]).includes(kind)) { openRemains(i); return; }
   let rows: string, sub: string;
   // 有没有「还能买」的货：买到买不起时要把原因说清楚，否则整页灰色像是商店坏了。
   let anyForSale = false, anyAffordable = false;
   if (kind === 'shopRelic') {
     const offers = Array.isArray(t.relicOffer) ? t.relicOffer : [];
-    sub = tr('ui.event.shopRelic.sub', {
+    sub = tr('ui.event.shopRelic.limit') + ' ' + tr('ui.event.shopRelic.sub', {
       common: G.relicPrice(S, 'common'),
       rare: G.relicPrice(S, 'rare'),
       epic: G.relicPrice(S, 'epic'),
@@ -1608,16 +1708,17 @@ function openEvent(i: number) {
       const it = G.SHOP.find((x) => x.id === id)!;
       const price = G.shopPrice(S, id);
       const stock = (t.stock && t.stock[id]) || 0;
-      const capped = id === 'pouch' && G.flagBonusLeft(S) <= 0;
+      const growthLeft = G.shopGrowthLeft(S, id);
+      const capped = growthLeft <= 0 || id === 'pouch' && G.flagBonusLeft(S) <= 0;
       const soldout = stock <= 0 || capped;
       const can = !soldout && p.gold >= price;
       if (!soldout) anyForSale = true;
       if (can) anyAffordable = true;
-      const priceTx = soldout ? tr(id === 'pouch' && capped ? 'ui.shop.full' : 'ui.shop.soldout') : `${svg('coin')}${price}`;
+      const priceTx = soldout ? tr(capped ? 'ui.shop.full' : 'ui.shop.soldout') : `${svg('coin')}${price}`;
       return `<button class="opt" data-sheet="eventBuy" data-i="${i}" data-id="${id}" ${can ? '' : 'disabled'}>
         <span class="opt-ic">${svg(it.icon)}</span>
         <span class="opt-tx"><b>${G.shopName(it)}</b><span>${G.shopDesc(it, S)}</span></span>
-        <span class="opt-stock">${tr('ui.event.stock', { n: stock })}</span>
+        <span class="opt-stock">${Number.isFinite(growthLeft) ? tr('ui.shop.growthLeft', { n: growthLeft }) : tr('ui.event.stock', { n: stock })}</span>
         <span class="opt-price ${can ? '' : 'no'}">${priceTx}</span>
       </button>`;
     }).join('');
@@ -2084,7 +2185,7 @@ function openHelp() {
     defCut: G.SOLVE_DEF_CUT, flagGold: G.SOLVE_FLAG_GOLD, perfectXp: G.SOLVE_PERFECT_XP,
     siege: G.RELIC_SIEGE_CAP, mindXp: G.RELIC_MIND_XP, mindDef: G.RELIC_MIND_DEF, survey: G.RELIC_SURVEY_CAP,
     elixir: G.SHOP_ELIXIR_HP, vigorStep: G.RELIC_VIGOR_STEP, strataDef: G.STRATA_DEF, strataHp: G.STRATA_HP,
-    bombDmg: G.BOMB_DAMAGE, powderDmg: G.RELIC_POWDER_DMG, forgeDmg: G.RELIC_FORGE_GROW,
+    bombDmg: G.BOMB_DAMAGE, powderDmg: G.RELIC_POWDER_DMG, forgeDmg: G.RELIC_FORGE_GROW, forgeCap: G.RELIC_FORGE_CAP,
     reroll: G.RELIC_REROLL_BASE, rerollStep: G.RELIC_REROLL_STEP,
     lvReroll: G.LEVEL_REROLL_BASE, lvRerollStep: G.LEVEL_REROLL_STEP,
     soloAtk: G.GLADIATOR_SOLO_ATK, every: G.BRAWLER_EVERY, hp: G.BRAWLER_HP, def: G.BRAWLER_DEF, atk: G.BRAWLER_ATK, heal: G.BRAWLER_HEAL,
@@ -2180,7 +2281,7 @@ function openHelp() {
     </div>
     <div class="help-sec">
       <h3 class="help-h">${tr('ui.help.relic.h')}</h3>
-      <p class="help-p">${tr('ui.help.relic.p', { every: G.RELIC_EVERY, total: G.RELICS.length, reroll: G.RELIC_REROLL_BASE, rerollStep: G.RELIC_REROLL_STEP, pCommon: G.RELIC_PRICE.common, pRare: G.RELIC_PRICE.rare, pEpic: G.RELIC_PRICE.epic })}</p>
+      <p class="help-p">${tr('ui.help.relic.p', { every: G.RELIC_EVERY, total: G.RELICS.length, reroll: G.RELIC_REROLL_BASE, rerollStep: G.RELIC_REROLL_STEP, pCommon: G.RELIC_PRICE.common, pRare: G.RELIC_PRICE.rare, pEpic: G.RELIC_PRICE.epic, pLegend: G.RELIC_PRICE.legendary, legendPct: G.LEGENDARY_DRAW_CHANCE * 100 })}</p>
     </div>
     <div class="help-sec">
       <h3 class="help-h">${tr('ui.help.legend.h')}</h3>
@@ -2247,7 +2348,7 @@ function endSequence(ending: EndingId = 'failure', animationDelay = 0) {
       <div class="result ${win ? 'win' : ''} ending-${ending}">
         <div class="result-ic">${svg(END_ICON[ending] || 'skull')}</div>
         <h2 class="result-title">${tr('ending.' + ending + '.name')}</h2>
-        <p class="result-sub">${tr('ending.' + ending + '.sub', { floor: S.floor, name: G.floorName(S.floor) })}</p>
+        <p class="result-sub">${S.rift && !win ? tr('ui.rift.death', { room: G.riftName(S.rift.room), floor: S.floor }) : tr('ending.' + ending + '.sub', { floor: S.floor, name: G.floorName(S.floor) })}</p>
       </div>
       ${isNewEnding ? `<div class="ending-new">${tr('ui.ending.new')}</div>` : ''}
       ${newMedal ? `<div class="medal-new" style="--mc:${G.talentById(S.talent!)!.color}">
@@ -2272,9 +2373,9 @@ function endSequence(ending: EndingId = 'failure', animationDelay = 0) {
 function showFloorCard() {
   const S = state!;
   el.fcDepth.textContent = tr('ui.hud.depth.short', { n: S.floor });
-  el.fcName.textContent = G.floorName(S.floor);
+  el.fcName.textContent = S.rift ? G.riftName(S.rift.room) : G.floorName(S.floor);
   // 幕首（1/11/21）与终层（30）各给一句旁白，其余楼层不加噪
-  const boundary = [1, 11, 21, 31, 41, 50].includes(S.floor);
+  const boundary = !S.rift && [1, 11, 21, 31, 41, 50].includes(S.floor);
   if (el.fcAct) {
     el.fcAct.hidden = !boundary;
     el.fcAct.innerHTML = boundary
@@ -2286,6 +2387,7 @@ function showFloorCard() {
 }
 
 function descendSequence() {
+  busy = true;
   showFloorCard();
   const c = { x: innerWidth / 2, y: innerHeight / 2 };
   fx.portal(c.x, c.y); fx.ring(c.x, c.y, '#3fe0ff', 260);
@@ -2480,6 +2582,7 @@ function syncSound() {
 document.addEventListener('click', (e) => {
   const S = state;
   const target = e.target as HTMLElement;
+  if (S && G.bossFightIndex(S) >= 0) return;
   const diff = target.closest('[data-diff]') as HTMLElement | null;
   if (diff) { difficulty = diff.dataset.diff!; localStorage.setItem('bbr.diff', difficulty); audio.play('ui'); renderTitle(); return; }
   const statusBtn = target.closest('[data-status]') as HTMLElement | null;
@@ -2578,7 +2681,18 @@ function onActionClick(e: MouseEvent) {
       if (!dead && S.status === 'playing' && sheetKind === 'combat') playExchangeFx({ ...f, take: f.take + f.statusDamage + f.capLoss }, snap);
       break;
     }
-    case 'bomb': { const i = +b.dataset.i!; forceClose(); hideCombatPop(); G.setMode(S, 'bomb'); apply(G.tapTile(S, i)); break; }
+    case 'duelNode':
+    case 'duelNodeBomb': { G.setMode(S, k === 'duelNodeBomb' ? 'bomb' : 'explore'); apply(G.tapTile(S, +b.dataset.i!), { keepSheet: true }); break; }
+    case 'duelAntidote': { apply(G.useAntidote(S), { keepSheet: true }); break; }
+    case 'bomb': {
+      const i = +b.dataset.i!;
+      if (G.bossFightIndex(S) < 0) { forceClose(); hideCombatPop(); }
+      G.setMode(S, 'bomb');
+      const evs = G.tapTile(S, i);
+      if (!S.tiles[i]?.mob || S.tiles[i].mob!.hp <= 0) hideCombatPop();
+      apply(evs); break;
+    }
+    case 'corePulse': { const i = +b.dataset.i!; if (presentAction(G.dampenCorePulse(S))) openCombat(i); break; }
     case 'potion': { const i = +b.dataset.i!; if (presentAction(G.usePotion(S))) openCombat(i); break; }
     case 'altar': { const i = +b.dataset.i!; closeSheet(); apply(G.altarChoose(S, i, b.dataset.choice!)); break; }
     case 'box': {
@@ -2625,6 +2739,18 @@ function onActionClick(e: MouseEvent) {
     case 'endingChoice': { const choice = b.dataset.choice; const evs = G.chooseEnding(S, choice!); closeSheet(); apply(evs); break; }
     case 'endingClose': { if (S) S.endingFloor = 0; saveRun(); closeSheet(); break; }
     case 'theme': { const id = b.dataset.choice; closeSheet(); apply(G.chooseTheme(S, id!)); break; }
+    case 'mastery': {
+      forceClose(); apply(G.chooseMastery(S, b.dataset.id!));
+      if (firstRunHelp && S.floor === 1) { firstRunHelp = false; if (!S.generated) openHelp(); }
+      break;
+    }
+    case 'exchangePick': {
+      const id = b.dataset.id!;
+      if (heldForExchange.includes(id)) heldForExchange = heldForExchange.filter(x => x !== id);
+      else if (heldForExchange.length < 2) heldForExchange = [...heldForExchange, id];
+      openExchange(+b.dataset.i!, true); break;
+    }
+    case 'exchangeCommit': { const i = +b.dataset.i!; const evs = G.exchangeRelics(S, i, heldForExchange); if (S.tiles[i]?.used) closeSheet(); apply(evs, { keepSheet: true }); break; }
     case 'eventBuy': {
       const i = +b.dataset.i!;
       const evs = G.eventBuy(S, i, b.dataset.id!, b.dataset.relic!);
@@ -2637,12 +2763,6 @@ function onActionClick(e: MouseEvent) {
       const id = b.dataset.id;
       forceClose();
       apply(G.chooseTalent(S, id!));
-      // 天赋定下来、正式开局：亮一次第一幕卡片（首次开局先看玩法说明）
-      if (!firstRunHelp && S && S.status === 'playing') {
-        showFloorCard();
-        setTimeout(() => { if (el.floorCard && !sheetKind) el.floorCard.hidden = true; }, 1800);
-      }
-      if (firstRunHelp) { firstRunHelp = false; setTimeout(openHelp, 260); }
       break;
     }
     case 'relic': { const id = b.dataset.id; forceClose(); apply(G.chooseRelic(S, id!)); break; }
@@ -2666,19 +2786,31 @@ el.combatPop.addEventListener('click', onActionClick);
 
 document.addEventListener('keydown', (e) => {
   const S = state;
+  if (S && G.bossFightIndex(S) >= 0) {
+    if (e.key === 'Tab') {
+      const buttons = [...el.combatPop.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')];
+      if (buttons.length) {
+        e.preventDefault();
+        const current = buttons.indexOf(document.activeElement as HTMLButtonElement);
+        buttons[current < 0 ? 0 : (current + (e.shiftKey ? -1 : 1) + buttons.length) % buttons.length].focus();
+      }
+    } else if (e.key === 'Escape') { e.preventDefault(); toast(tr('ui.boss.duel.lock'), 'warn'); }
+    return;
+  }
   if (e.key === 'Escape') { if (sheetKind && !sheetLock) closeSheet(); return; }
   if (!S || el.game.hidden) return;
   const focus = document.activeElement as HTMLElement | null;
   const onBoard = focus && focus.classList && focus.classList.contains('tile');
   const k = e.key.toLowerCase();
   if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) {
+    const { cols, rows } = G.boardSizeOf(S);
     e.preventDefault();
-    let i = onBoard ? +focus!.dataset.i! : Math.floor(G.SIZE / 2);
-    const x = i % G.COLS, y = Math.floor(i / G.COLS);
-    if (k === 'arrowup') i = G.idx(x, Math.max(0, y - 1));
-    if (k === 'arrowdown') i = G.idx(x, Math.min(G.ROWS - 1, y + 1));
-    if (k === 'arrowleft') i = G.idx(Math.max(0, x - 1), y);
-    if (k === 'arrowright') i = G.idx(Math.min(G.COLS - 1, x + 1), y);
+    let i = onBoard ? +focus!.dataset.i! : Math.floor(S.tiles.length / 2);
+    const x = i % cols, y = Math.floor(i / cols);
+    if (k === 'arrowup') i = G.idx(x, Math.max(0, y - 1), cols);
+    if (k === 'arrowdown') i = G.idx(x, Math.min(rows - 1, y + 1), cols);
+    if (k === 'arrowleft') i = G.idx(Math.max(0, x - 1), y, cols);
+    if (k === 'arrowright') i = G.idx(Math.min(cols - 1, x + 1), y, cols);
     tiles[i].focus();
     return;
   }

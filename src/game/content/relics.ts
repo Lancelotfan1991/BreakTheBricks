@@ -1,5 +1,25 @@
 import type { RelicDef } from '../types.js';
 export const RELICS: RelicDef[] = [
+  { id: 'patchWrap', icon: 'potion', cat: 'supply', rarity: 'common' },
+  { id: 'spareFuse', icon: 'fuse', cat: 'supply', rarity: 'common' },
+  { id: 'ashPouch', icon: 'coin', cat: 'explore', rarity: 'common' },
+  { id: 'tinCup', icon: 'flask', cat: 'supply', rarity: 'common' },
+  { id: 'trapChalk', icon: 'flag', cat: 'explore', rarity: 'common' },
+  { id: 'fieldKit', icon: 'chest', cat: 'supply', rarity: 'common' },
+  { id: 'chalkCase', icon: 'scroll', cat: 'explore', rarity: 'rare' },
+  { id: 'surveyLens', icon: 'eye', cat: 'explore', rarity: 'common' },
+  { id: 'emberClasp', icon: 'flame', cat: 'explore', rarity: 'common' },
+  { id: 'riftPass', icon: 'gate', cat: 'explore', rarity: 'rare' },
+  { id: 'focusBlade', icon: 'sword', cat: 'combat', rarity: 'epic' },
+  { id: 'dryBlade', icon: 'sword', cat: 'combat', rarity: 'rare' },
+  { id: 'wardenSeal', icon: 'shield', cat: 'combat', rarity: 'common' },
+  { id: 'scrapFilter', icon: 'totem', cat: 'combat', rarity: 'epic' },
+  { id: 'lastFlask', icon: 'potion', cat: 'supply', rarity: 'rare' },
+  { id: 'dregsTonic', icon: 'flask', cat: 'supply', rarity: 'common' },
+  { id: 'lastFuse', icon: 'bomb', cat: 'supply', rarity: 'rare' },
+  { id: 'shelfTag', icon: 'coin', cat: 'supply', rarity: 'rare' },
+  { id: 'resolvePin', icon: 'relic', cat: 'pact', rarity: 'epic' },
+
   { id: 'spikeSoles', icon: 'rl-spikeSoles', cat: 'explore', rarity: 'common' },
   { id: 'carefulStep', icon: 'rl-carefulStep', cat: 'explore', rarity: 'common' },
   { id: 'trapSalvage', icon: 'rl-trapSalvage', cat: 'explore', rarity: 'common' },
@@ -12,7 +32,7 @@ export const RELICS: RelicDef[] = [
   { id: 'chronicle', icon: 'rl-chronicle', cat: 'explore', rarity: 'rare' },
   { id: 'perfectMind', icon: 'rl-perfectMind', cat: 'explore', rarity: 'epic' },
   { id: 'steadyNerve', icon: 'rl-steadyNerve', cat: 'explore', rarity: 'epic' },
-  { id: 'treasureBell', icon: 'rl-treasureBell', cat: 'explore', rarity: 'epic' },
+  { id: 'treasureBell', icon: 'rl-treasureBell', cat: 'explore', rarity: 'legendary' },
 
   { id: 'thornMail', icon: 'rl-thornMail', cat: 'combat', rarity: 'common' },
   { id: 'whetstone', icon: 'rl-whetstone', cat: 'combat', rarity: 'common' },
@@ -66,7 +86,7 @@ export const RELICS: RelicDef[] = [
   { id: 'glassCannon', icon: 'rl-glassCannon', cat: 'pact', rarity: 'epic' },
   { id: 'greedyHeart', icon: 'rl-greedyHeart', cat: 'pact', rarity: 'rare' },
   { id: 'midas', icon: 'rl-midas', cat: 'pact', rarity: 'epic' },
-  { id: 'strataOath', icon: 'rl-strataOath', cat: 'pact', rarity: 'epic' },
+  { id: 'strataOath', icon: 'rl-strataOath', cat: 'pact', rarity: 'legendary' },
   { id: 'vow', icon: 'rl-vow', cat: 'pact', rarity: 'epic' },
 ];
 

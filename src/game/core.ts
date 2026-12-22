@@ -1,11 +1,19 @@
 import { t as tr } from '../i18n.js';
-import type { ThemeState } from './types.js';
+import type { RiftRoom, ThemeState } from './types.js';
 import { DIFFICULTIES, difficultyName, difficultyTag, BAL } from './content/config.js';
 export { DIFFICULTIES, difficultyName, difficultyTag, BAL };
 
 export const COLS = 7;
 export const ROWS = 9;
 export const SIZE = COLS * ROWS;
+const BOARD_DIMENSIONS = { cols: COLS, rows: ROWS };
+export const RIFT_ROOMS = ['swamp', 'plaza', 'treasure', 'reliquary', 'cinder'] as const;
+const RIFT_DIMENSIONS: Record<RiftRoom, { cols: number; rows: number }> = {
+  swamp: BOARD_DIMENSIONS, plaza: { cols: 9, rows: 11 }, treasure: { cols: 5, rows: 7 }, reliquary: { cols: 5, rows: 7 }, cinder: { cols: 5, rows: 7 }, vault: { cols: 5, rows: 7 },
+};
+export function boardSizeOf(s: { rift?: { room: RiftRoom } | null }) {
+  return (s.rift && RIFT_DIMENSIONS[s.rift.room]) || BOARD_DIMENSIONS;
+}
 export const MAX_FLOOR = 50;
 export const BOSS_EVERY = 10;
 export const MINI_EVERY = 5;   // 每 5 层一只小 BOSS（10/20/30 由关底 Boss 顶替）
@@ -21,7 +29,7 @@ export const THEMED_ACTS = 3;
 export const THEMES = ['inferno', 'totem', 'grave'];
 export const actOf = (f: number): number => Math.min(ACTS, Math.ceil(f / BOSS_EVERY));
 export const zoneDepth = (f: number): number => ((f - 1) % BOSS_EVERY) + 1;
-export const themeOf = (s: ThemeState): string | null => (s.actThemes && s.actThemes[actOf(s.floor)]) || null;
+export const themeOf = (s: ThemeState & { rift?: unknown }): string | null => s.rift ? null : (s.actThemes && s.actThemes[actOf(s.floor)]) || null;
 export const themeAt = (s: ThemeState, f: number): string | null => (s.actThemes && s.actThemes[actOf(f)]) || null;
 export const themeName = (id: string): string => tr('theme.' + id + '.name');
 export const themeDesc = (id: string): string => tr('theme.' + id + '.desc');
@@ -89,6 +97,11 @@ export const RELIC_SURVEY_CAP = 2;     // 测绘师：卷轴探明威胁换攻�
 export const RELIC_VIGOR_STEP = 4;    // 血气方刚：每 4 点生命上限换 1 攻击
 export const RELIC_VIGOR_CAP = 3;     // 血气方刚：派生攻击上限
 export const RELIC_RECOIL = 2;         // 反震甲：每次被反击反弹的伤害
+export const GROWTH_LIMITS = { level: 26, whet: 5, plate: 4, elixir: 5, stamina: 8, healer: 8, brawler: 5 } as const;
+export const STRATA_STEP = 4;
+export const STRATA_CAP = 8;
+export const RELIC_RUN_REROLLS = 10;
+export const HUNTER_RELICS_PER_ACT = 2;
 export const STRATA_DEF = 1;           // 层岩誓约：每下行一层的防御成长
 export const STRATA_HP = 1;            // 层岩誓约：每下行一层的生命上限成长
 
