@@ -30,7 +30,7 @@ export const BOX_STAGES: BoxStage[] = [
 ];
 export const BOX_BREAK_ATK = 30;       // 攻击力达到这个值才能砸开匣子
 export const EVENT_STOCK: Record<ShopKind, Record<string, number>> = {
-  shopSupply: { potion: 2, scroll: 2, bomb: 2, shield: 2, antidote: 2 },
+  shopSupply: { potion: 1, scroll: 2, bomb: 2, shield: 2, antidote: 2 },
   shopRelic: { relic: 3 },
   shrine: { whet: 1, elixir: 1, pouch: 1 },
 };

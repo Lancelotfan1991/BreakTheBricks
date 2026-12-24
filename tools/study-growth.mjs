@@ -19,7 +19,7 @@ export function growthRun(difficulty, seed, talent, options={}) {
     const before = stats(p), l = s.logId, floor = s.floor;
     ledger.initial ??= before;
     const t = typeof args[0]==='number' ? s.tiles[args[0]] : undefined;
-    const capture = !s.rift && G.isBossFloor(floor) && !bosses[floor] && t?.kind==='boss' && t.mob?.hp>0 && (fn===G.strike || fn===G.tapTile && s.mode==='bomb');
+    const capture = !s.rift && G.isBossFloor(floor) && !bosses[floor] && t?.kind==='boss' && t.mob?.hp>0 && (fn===G.strike || fn===G.chipHeartShell || fn===G.tapTile && s.mode==='bomb');
     const entry = capture && {
       floor, raw:before, atk:G.atkOf(s), def:G.defOf(s), maxHp:G.maxHpOf(p), hp:p.hp, level:p.lv, sanity:p.sanity,
       xp:totalXp(p), gold:p.gold, kills:s.stats.kills, relics:s.relics.slice(),
@@ -59,7 +59,6 @@ export function growthRun(difficulty, seed, talent, options={}) {
           extra.levelChoices++;
           add('levelChoices',e.stat==='atk'?e.n:0,e.stat==='def'?e.n:0,e.stat==='maxHp'?e.n:0);
         }
-        if(e.type==='masteryChosen')add('mastery',Number(e.id==='edge'),0,Number(e.id==='stamina'));
         if(e.type==='brawlerGrow')add('brawler',e.stat==='atk'?e.n:0,e.stat==='def'?e.n:0,e.stat==='hp'?e.n:0);
         if(e.type==='altarUsed' && e.choice==='blood' && e.permanent!==false){extra.altarBlood++;add('altarBlood',G.BAL.bloodAtk,0,0);}
         if(e.type==='buy') {

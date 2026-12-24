@@ -38,10 +38,10 @@ export function heartOpeningCap(m: CombatMob): number {
   return opening && !m.phaseOpened && m.hp > floor ? m.hp - floor : Infinity;
 }
 
-export function heartForecastOnce(p: CombatPlayer, m: CombatMob, atk: number): ForecastResult {
+export function heartForecastOnce(p: CombatPlayer, m: CombatMob, atk: number, damageCap = Infinity): ForecastResult {
   const stage = m.phaseId || 'shell';
   const rawDeal = hitDamage(atk, m.def) + (p.eliteAtkBonus || 0);
-  const cap = heartOpeningCap(m);
+  const cap = Math.min(damageCap, heartOpeningCap(m));
   const applied = Math.min(rawDeal, m.hp, cap);
   const kill = applied >= m.hp;
   const reflect = stage === 'shell' ? applied : 0;
@@ -154,7 +154,7 @@ export function forecast(p: CombatPlayer, mob: CombatMob, atk: number = p.atk): 
     reflect: 0, counterHp: 0, kill: false, revive: false, doomLethal: false, doomAfter: 0, heal: 0, grow: 0, phase: 'normal', thorns: T, thornsKill: false, mobAfter: 0 };
 }
 export function forecastOnce(p: CombatPlayer, mob: CombatMob, atk: number = p.atk, damageCap = Infinity): ForecastResult {
-  if (mob && mob.finalBoss) return heartForecastOnce(p, mob, atk);
+  if (mob && mob.finalBoss) return heartForecastOnce(p, mob, atk, damageCap);
   const rawDeal = hitDamage(atk, mob.def) + (mob.elite || mob.boss || mob.mini ? (p.eliteAtkBonus || 0) : 0);
   const deal = Math.min(rawDeal, damageCap);
   const reviveHp = mob.reviveHp && !mob.revived ? mob.reviveHp : 0;

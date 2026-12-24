@@ -1,23 +1,16 @@
 import { t as tr } from '../../i18n.js';
 import type { LevelStat, TalentDef, Meta, Rarity } from '../types.js';
 
-export const MASTERY_SLOT_CAP = 3;
-export const MASTERY_CARDS = {
-  fieldNotes: { path: 'survey', icon: 'scroll', cap: 0 },
-  stipend: { path: 'survey', icon: 'coin', cap: 0 },
-  deduction: { path: 'survey', icon: 'flag', cap: 4 },
-  foresight: { path: 'survey', icon: 'shield', cap: 3 },
-  edge: { path: 'duel', icon: 'sword', cap: 5 },
-  stamina: { path: 'duel', icon: 'heart', cap: 0 },
-  freshGuard: { path: 'duel', icon: 'shield', cap: 0 },
-  aftercare: { path: 'duel', icon: 'fang', cap: 3 },
-  charges: { path: 'blast', icon: 'bomb', cap: 0 },
-  fieldChemist: { path: 'blast', icon: 'venom', cap: 0 },
-  powder: { path: 'blast', icon: 'flame', cap: 5 },
-  salvage: { path: 'blast', icon: 'sparkle', cap: 2 },
+// 只读旧档中已取得的持续效果。新楼层不再发放专精。
+export const LEGACY_MASTERIES = {
+  deduction: { icon: 'flag', cap: 4 },
+  foresight: { icon: 'shield', cap: 3 },
+  edge: { icon: 'sword', cap: 5 },
+  stamina: { icon: 'heart', cap: 8 },
+  aftercare: { icon: 'fang', cap: 3 },
+  powder: { icon: 'flame', cap: 5 },
+  salvage: { icon: 'sparkle', cap: 2 },
 } as const;
-export type MasteryId = keyof typeof MASTERY_CARDS;
-export const MASTERY_PATHS = ['survey', 'duel', 'blast'] as const;
 export const masteryName = (id: string) => tr('mastery.' + id + '.name');
 export const masteryDesc = (id: string) => tr('mastery.' + id + '.desc');
 

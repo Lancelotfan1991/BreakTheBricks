@@ -59,8 +59,8 @@ export const BOSSES: Record<Region, BossDef> = {
 };
 // 30/40 层主线关底基准（普通难度），与各自的场地机关配合。
 export const SPECIAL_BOSSES: Record<number, BossDef> = {
-  30: { id: 'abyssSovereign', icon: 'dragon', race: 'elemental', hp: 108, atk: 21, def: 5, xp: 12, gold: 80 },
-  40: { id: 'gatekeeper', icon: 'guardian', race: 'construct', hp: 144, atk: 24, def: 7, xp: 14, gold: 100 },
+  30: { id: 'abyssSovereign', icon: 'dragon', race: 'elemental', hp: 94, atk: 16, def: 5, xp: 12, gold: 80 },
+  40: { id: 'gatekeeper', icon: 'guardian', race: 'construct', hp: 132, atk: 20, def: 7, xp: 14, gold: 100 },
 };
 
 // 怪物技能值：着火/剧毒的初始强度由怪种决定，不再用全局固定数。
@@ -68,27 +68,16 @@ export const MOB_SKILLS: Record<string, MobSkill> = {
   emberBat: { burn: 1 },
   magmaSlime: { burn: 1 },
   cinderBone: { burn: 1 },
-  ashSpider: { burn: 1, poison: 1 },
+  ashSpider: { burn: 1 },
   emberImp: { burn: 2 },
   obsidianGolem: { burn: 1 },
   emberWraith: { burn: 1 },
+  emberWarden: { burn: 2 },
+  miniEmber: { burn: 3 },
+  infernoLord: { burn: 4 },
+  // 同种怪在主线图腾区不会施毒，只有沼泽个体会。
   mudPuppet: { poison: 1 },
   totemSpider: { poison: 2 },
-  corpseWax: { poison: 1 },
-  cryptSpider: { poison: 3 },
-  ghoul: { poison: 2 },
-  emberWarden: { burn: 2 },
-  totemWarden: { poison: 2 },
-  graveKeeper: { poison: 3 },
-  miniEmber: { burn: 3 },
-  miniTotem: { poison: 2 },
-  miniGrave: { poison: 3 },
-  dragon: { burn: 2, poison: 2 },
-  infernoLord: { burn: 4 },
-  totemColossus: { poison: 4 },
-  graveLord: { poison: 6 },
-  abyssSovereign: { poison: 4 },
-  gatekeeper: { burn: 3 },
 };
 export const mobSkills = (m?: { burn?: number; poison?: number } | null): MobSkill | null => (m && (m.burn || m.poison)) ? { burn: m.burn || 0, poison: m.poison || 0 } : null;
 
@@ -98,7 +87,7 @@ export const HEART: HeartConfig = {
   order: ['shell', 'tentacle', 'core'],
   shell: { hp: 36, atk: 0, def: 9 },
   tentacle: { hp: 48, atk: 16, def: 2, sanity: 8, poison: 8, burn: 8 },
-  core: { hp: 36, atk: 12, def: 3, grow: 5, heal: 6, sanity: 8, doom: 5 },
+  core: { hp: 45, atk: 12, def: 3, grow: 5, heal: 8, sanity: 8, doom: 5 },
 };
 
 export const RACES: Race[] = ['beast', 'ooze', 'undead', 'humanoid', 'construct', 'demon', 'elemental', 'dragon'];

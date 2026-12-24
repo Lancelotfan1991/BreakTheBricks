@@ -3,19 +3,32 @@ const denied = new Set(['deny', 'locked', 'bossWard', 'wallLock', 'flagLimit']);
 const reward = new Set(['loot', 'relicOffer', 'relicGain', 'heal', 'gold']);
 const round = n => Math.round(n * 10) / 10;
 const share = (part, total) => total ? part / total : 0;
+// 报告按真实尝试过的打法匹配组合，不把类别做成玩家选项。
+const buildPatterns = [
+  ['bombDamage', 'combatBombs', ['powderKeg', 'forge', 'blastCharge', 'siegeBlast']],
+  ['scrollScout', 'scouting', ['cartographer', 'surveyLens', 'shelfTag']],
+  ['puzzlePayoff', 'solves', ['trapSalvage', 'tally', 'chronicle', 'perfectMind', 'bannerLord', 'trapChalk', 'chalkCase']],
+  ['melee', 'meleeKills', ['vampiricEdge', 'whetSoul', 'recoilMail', 'thornMail', 'dryBlade', 'wardenSeal']],
+  ['recovery', 'potions', ['ironStomach', 'richBrew', 'hunterFlask', 'lastFlask', 'alchemist', 'wardLantern']],
+];
 const bump = (counts, key, amount = 1) => { counts[key] = (counts[key] ?? 0) + amount; };
 
 export function createPlaytestJournal(game) {
   const portals = new Set();
   const rooms = [], builds = [];
-  const systems = {}, decisionCosts = {}, surprises = {}, tactics = {};
+  const systems = {}, decisionCosts = {}, surprises = {}, tactics = {}, floorDecisions = {};
   let current, roomActions = 0, noEffect = 0;
 
   return {
     before(s, fn, args) {
       const { floor, rift, stats, player } = s;
       const turns = stats.turns, chests = stats.chests;
-      const options = fn === game.chooseMastery ? s.floorBuildChoices?.slice() : undefined;
+      const options = fn === game.chooseRelic ? s.relicChoices?.slice()
+        : fn === game.chooseLevel ? s.levelChoices?.slice() : undefined;
+      const note = key => {
+        bump(decisionCosts, key);
+        if (!room) bump(floorDecisions[floor] ??= {}, key);
+      };
       const target = fn === game.tapTile ? s.tiles[args[0]] : undefined;
       const chest = target?.revealed && target.kind === 'chest' && !target.used && s.mode === 'explore';
       const room = rift?.room;
@@ -57,23 +70,29 @@ export function createPlaytestJournal(game) {
         }
 
         if (risk === 'proof' || has('solved')) bump(systems, 'deduction');
+        if (has('solved')) bump(tactics, 'solves');
         if (has('combat')) { bump(systems, 'combat'); bump(tactics, 'strikes'); }
-        if (has('bomb')) { bump(systems, 'bomb'); if (has('mobHurt')) bump(tactics, 'combatBombs'); }
-        if (has('scroll')) bump(systems, 'scroll');
+        if (has('bomb')) { bump(systems, 'bomb'); if (has('mobHurt')) bump(tactics, 'combatBombs'); note('bomb'); }
+        if (has('scroll')) { bump(systems, 'scroll'); note('scroll'); }
+        if (has('scout')) bump(tactics, 'scouting');
+        if (has('combat') && has('kill')) bump(tactics, 'meleeKills');
+        if (fn === game.usePotion && has('heal')) bump(tactics, 'potions');
         if ((fn === game.usePotion && has('heal')) || (fn === game.useAntidote && player.antidotes < antidotes)) bump(systems, 'recovery');
-        if (has('levelChoose', 'masteryChosen', 'relicGain')) bump(systems, 'growth');
-        if (has('buy')) { bump(systems, 'shop'); if (player.gold < gold) bump(decisionCosts, 'gold'); }
-        if (fn === game.exchangeRelics && has('relicGain')) { bump(systems, 'exchange'); bump(decisionCosts, 'relics'); }
+        if (has('levelChoose', 'relicGain')) bump(systems, 'growth');
+        if (has('buy')) { bump(systems, 'shop'); if (player.gold < gold) note('gold'); }
+        if (fn === game.exchangeRelics && has('relicGain')) { bump(systems, 'exchange'); note('exchange'); }
         if (has('wheelResult', 'boxReach', 'altarUsed', 'remains')) bump(systems, 'events');
         if (travel?.room === null) bump(systems, 'rift');
-        if (options?.length > 1 && has('masteryChosen')) {
-          bump(decisionCosts, 'mastery');
-          builds.push({ floor, options, picked: args[0] });
+        if (options?.length > 1 && has('relicGain', 'levelChoose')) {
+          const kind = fn === game.chooseRelic ? 'relicChoice' : 'levelChoice';
+          note(kind);
+          builds.push({ floor, kind, options, picked: args[0] });
         }
-        if (has('boxReach') || has('altarUsed') && player.hp < hp) bump(decisionCosts, 'blood');
-        if (has('riftOffering')) bump(decisionCosts, 'offering');
-        if (has('bossNodeClear')) bump(decisionCosts, 'bossMechanics');
-        if (travel?.room && travel.room !== 'vault') bump(decisionCosts, 'detour');
+        if (has('altarUsed')) note('altar');
+        if (has('boxReach') && player.hp < hp) note('blood');
+        if (has('riftOffering')) note('offering');
+        if (has('bossNodeClear', 'bossPressure', 'bossPulseDamped')) note('bossMechanics');
+        if (travel?.room && travel.room !== 'vault') note('detour');
         if (openedChest && room === 'treasure') bump(surprises, mimic ? 'mimic' : 'treasure');
         if (has('relicOffer')) bump(surprises, 'relicOffer');
         if (has('wheelResult')) bump(surprises, 'wheel');
@@ -83,12 +102,12 @@ export function createPlaytestJournal(game) {
       };
     },
     finish() {
-      return { portals: [...portals].sort((a, b) => a - b), rooms, builds, systems, decisionCosts, surprises, tactics, roomActions, noEffect };
+      return { portals: [...portals].sort((a, b) => a - b), rooms, builds, systems, decisionCosts, floorDecisions, surprises, tactics, roomActions, noEffect };
     },
   };
 }
 
-export function reviewRun(run, journal, scheduledFloors, masteryCards) {
+export function reviewRun(run, journal, scheduledFloors) {
   const { portals, rooms, builds, systems, decisionCosts, surprises, tactics, roomActions, noEffect } = journal;
   const roomShare = share(roomActions, run.actions - noEffect);
   const repeats = rooms.length - new Set(rooms.map(r => r.room)).size;
@@ -98,11 +117,12 @@ export function reviewRun(run, journal, scheduledFloors, masteryCards) {
   const optionSets = new Set(builds.map(b => [...b.options].sort().join('+'))).size;
   const variety = Object.keys(systems).length;
   const costTypes = Object.keys(decisionCosts).length;
-  const recipe = Object.entries(run.mastery).filter(([id, rank]) => masteryCards[id]?.cap && rank >= 2).sort();
+  const held = new Set(run.relics ?? []);
+  const recipe = buildPatterns.map(([id, , relics]) => [id, relics.filter(r => held.has(r)).length])
+    .filter(([, n]) => n >= 2);
   const activated = recipe.filter(([id]) => {
-    if (id === 'deduction' || id === 'foresight') return run.solves > 0;
-    if (id === 'powder' || id === 'salvage') return tactics.combatBombs > 0;
-    return tactics.strikes > 0;
+    const [, action] = buildPatterns.find(p => p[0] === id);
+    return (tactics[action] ?? 0) >= 2;
   });
   const stuck = run.status === 'playing';
   const shallow = run.maxFloor < 10;
@@ -122,16 +142,16 @@ export function reviewRun(run, journal, scheduledFloors, masteryCards) {
     if (rating[dimension] < 6) findings.push({ dimension, code, why, try: suggestion });
   };
   if (repeats) add('variation', 'repeat-rooms', `进入 ${rooms.length} 次乱流，${repeats} 次是本局已经体验过的房型。`, '先限制单局入口数量，让已体验的房型不再回锅。');
-  else add('variation', 'narrow-draws', `到 ${run.maxFloor} 层，仅记录到 ${optionSets} 种专精牌组、${Object.keys(surprises).length} 类随机揭晓。`, shallow ? '先复盘前十层是否来得及接触选择，再看全局抽池。' : '检查抽取或策略是否集中在同类牌组，而不是增加乱流刷率。');
+  else add('variation', 'narrow-draws', `到 ${run.maxFloor} 层，仅记录到 ${optionSets} 组不同的遗物或升级候选、${Object.keys(surprises).length} 类随机揭晓。`, shallow ? '先复盘前十层是否来得及接触选择，再看全局抽池。' : '检查抽取或策略是否集中在同类牌组，而不是增加乱流刷率。');
   add('variety', 'few-systems', `到 ${run.maxFloor} 层实际使用 ${variety} 类系统、${costTypes} 类代价选择。`, '在最早掉队的楼层检查是没看见、资源不够还是策略主动跳过，再加强相关机会。');
-  add('identity', 'unrealized-build', `有 ${recipe.length} 条至少二阶的专精，其中 ${activated.length} 条观察到对应的行动（解图/攻击/炸怪）。`, shallow ? '检查初期是否能靠第一条专精止损。' : '对照牌组选项与这局真实打法，验证专精是否来得太晚或策略没有利用。');
+  add('identity', 'unrealized-build', `持有 ${recipe.length} 组可能协同的遗物，其中 ${activated.length} 组观察到至少 2 次对应行动。`, shallow ? '检查初期有没有能配合当前打法的遗物，而不只是提供重复资源。' : '对照遗物候选和实际打法，检查组合是不是来得太晚或效果没机会发挥。');
   if (extra || close || repeats || roomShare > .16) add('fun', 'detour-density', `进乱流 ${rooms.length} 次，${close} 次与上次相隔不足 8 层，重复 ${repeats} 次；占本局 ${round(roomShare * 100)}% 有效操作。`, '减少入口总数、拉开间隔；不靠重复副本增加内容量。');
   if (tail > 8) add('fun', 'room-tail', `单个乱流最后一次战斗或奖励以后还有 ${tail} 次有效操作。`, '让边际收益耗尽后能直接撤离，别让策略或玩家为退场继续清图。');
   if (stuck || failed > .05) add('fun', 'progress-friction', `${run.stop || run.status}；${noEffect}/${run.actions} 次操作没有观察到进展。`, '按种子回放停在的楼层，先区分策略误判和交互阻断。');
   if (!findings.some(f => f.dimension === 'fun')) add('fun', 'few-tradeoffs', `到 ${run.maxFloor} 层只兑现 ${costTypes} 类取舍。`, '在过早停止的楼层增加能影响本局打法的取舍，并用不同策略对照。');
 
   return { seed: run.seed, difficulty: run.difficulty, talent: run.talent, depth: run.maxFloor,
-    end: run.ending || run.status, stop: run.stop, rating, findings, recipe, activated: activated.map(([id]) => id),
+    end: run.ending || run.status, stop: run.stop, scoring: 'loot-and-actions-v2', rating, findings, recipe, activated: activated.map(([id]) => id),
     journal: { ...journal, scheduledReached: scheduledFloors, undiscovered: scheduledFloors.filter(f => !portals.includes(f)),
       skipped: portals.filter(f => !rooms.some(r => r.floor === f)), actions: run.actions, riftActionPct: round(roomShare * 100), repeats, close, optionSets } };
 }

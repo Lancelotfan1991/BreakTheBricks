@@ -1,3 +1,5 @@
+import { createBoardMist } from './boardMist.js';
+import { createMapCamera } from './mapCamera.js';
 import * as G from './game.js';
 import { t as tr } from './i18n.js';
 import { audio } from './audio.js';
@@ -35,7 +37,7 @@ const SEEN_KEY = 'bbr.seen';
 
 const el: Record<string, HTMLElement> = {
   title: $('#screen-title'), game: $('#screen-game'), board: $('#board'), wrap: $('#boardWrap'),
-  frame: $('.board-frame'),
+  frame: $('.board-frame'), mapViewport: $('#mapViewport'), mapWorld: $('#mapWorld'),
   floorNum: $('#floorNum'), floorName: $('#floorName'), floorSub: $('#floorSub'),
   hpFill: $('#hpFill'), hpText: $('#hpText'), hpBar: $('.hud-hp'), hpCells: $('#hpCells'),
   shieldChip: $('#shieldChip'), shieldVal: $('#shieldVal'),
@@ -92,18 +94,23 @@ function saveRun() {
 }
 
 /* ─────────── 棋盘尺寸 ─────────── */
+const tilePresses = new Set<() => void>();
+const cancelTilePresses = () => { for (const cancel of tilePresses) cancel(); };
+const mapCamera = createMapCamera(el.mapViewport, el.mapWorld, cancelTilePresses);
 function fitBoard() {
   if (!el.wrap || el.game.hidden) return;
+  const spiral = state?.rift?.room === 'spiral';
   const r = el.wrap.getBoundingClientRect();
   const cs = getComputedStyle(el.frame);
   const pad = parseFloat(cs.paddingLeft) * 2 + parseFloat(cs.borderLeftWidth) * 2;
   const { cols, rows } = G.boardSizeOf(state!);
-  const gap = cols > G.COLS ? 3 : 4;
+  const gap = spiral ? 0 : cols > G.COLS ? 3 : 4;
   const t = Math.floor(Math.min((r.width - pad - gap * (cols - 1)) / cols, (r.height - pad - gap * (rows - 1)) / rows));
-  const size = Math.max(cols > G.COLS ? 18 : 26, Math.min(64, t));
+  const size = Math.max(spiral ? 4 : cols > G.COLS ? 18 : 26, Math.min(64, t));
   el.board.style.setProperty('--board-cols', String(cols));
   document.documentElement.style.setProperty('--tile', size + 'px');
   document.documentElement.style.setProperty('--gap', gap + 'px');
+  mapCamera.redraw();
 }
 
 /* ─────────── 棋盘渲染 ─────────── */
@@ -124,12 +131,18 @@ function resetSanityFx() {
   lastSanityBand = null;
 }
 
+let syncBoardMist: ReturnType<typeof createBoardMist> | undefined;
+
 function buildBoard() {
   clearSolve();
+  cancelTilePresses();
   el.board.innerHTML = '';
   tiles = [];
   const frag = document.createDocumentFragment();
-  for (let i = 0; i < state!.tiles.length; i++) {
+  const S = state!;
+  const spiral = S.rift?.room === 'spiral';
+  const { cols, rows } = G.boardSizeOf(S);
+  for (let i = 0; i < S.tiles.length; i++) {
     const b = document.createElement('button') as TileButton;
     b.className = 'tile tile-hidden';
     b.type = 'button';
@@ -140,18 +153,25 @@ function buildBoard() {
     tiles.push(b);
   }
   el.board.appendChild(frag);
+  syncBoardMist = spiral ? createBoardMist(el.board, cols, rows) : undefined;
+  el.wrap.classList.toggle('map-camera-on', spiral);
+  if (spiral) el.mapViewport.setAttribute('aria-label', tr('ui.map.viewport'));
+  else el.mapViewport.removeAttribute('aria-label');
+  mapCamera.setEnabled(spiral);
   fitBoard();
 }
 
 function bindTile(b: TileButton, i: number) {
   const S = state!;
   let timer = 0, longed = false, sx = 0, sy = 0;
-  const clear = () => { clearTimeout(timer); timer = 0; };
+  const clear = () => { clearTimeout(timer); timer = 0; tilePresses.delete(clear); };
   b.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || mapCamera.hasGesture()) return;
     sx = e.clientX; sy = e.clientY; longed = false;
     clear();
+    tilePresses.add(clear);
     timer = setTimeout(() => {
+      clear();
       longed = true;
       if (!S.tiles[i].revealed) doFlag(i);
       else openDetail(i);
@@ -175,7 +195,13 @@ function tileView(t: Tile): TileView {
   const S = state!;
   const rev = t.revealed;
   let cls = 'tile', inner = '', n = 0, label = G.tileLabel(t, S);
+  const spiral = G.spiralTileState(S, t.i);
+  if (spiral === 'void' || spiral === 'fog') return { cls: cls + ' tile-' + spiral, inner, n, label };
   if (!rev) {
+    if (spiral === 'edge') {
+      cls += ' tile-fog-edge';
+      label += ' · ' + tr('ui.rift.spiralEdge');
+    }
     cls += t.flagged ? ' tile-hidden tile-flag' : ' tile-hidden';
     if (t.kind === 'wall') {
       cls += ' tile-wall';
@@ -312,7 +338,7 @@ function tileView(t: Tile): TileView {
   // 搜空的事件格与空地表现一致：同样的数字、同样的底色
   const looksEmpty = t.kind === 'empty'
     || ((t.kind === 'corpse' || t.kind === 'bones' || t.kind === 'tomb' || t.kind === 'wheel') && t.used);
-  cls += looksEmpty ? (n ? '' : ' tile-empty') : ' tile-dead';
+  cls += ' tile-clue' + (looksEmpty ? (n ? '' : ' tile-empty') : ' tile-dead');
   // 数字只统计未探明的威胁，翻开怪物后会减小；减到 0 时留一个暗 0，
   // 否则空白格会被当成「这里没给信息」，玩家以为数字丢了。
   // 但整层解完后满屏暗 0 只是噪声：这时不再画数字。
@@ -331,6 +357,11 @@ function renderBoard(popSet?: Set<number>) {
     if (b._sig !== sig) {
       const shifted = !held && t.revealed && b._n != null && b._n !== v.n;
       b.className = v.cls;
+      const spiral = G.spiralTileState(S, i);
+      b.disabled = spiral === 'void';
+      b.tabIndex = spiral === 'void' || spiral === 'fog' ? -1 : 0;
+      if (spiral === 'fog') b.setAttribute('aria-disabled', 'true');
+      else b.removeAttribute('aria-disabled');
       b.innerHTML = v.inner;
       b.dataset.n = v.n ? String(v.n) : '';
       b.setAttribute('aria-label', v.label);
@@ -352,6 +383,7 @@ function renderBoard(popSet?: Set<number>) {
     } else if (b.getAttribute('aria-label') !== v.label) b.setAttribute('aria-label', v.label);
     b._n = v.n;
   }
+  syncBoardMist?.(S.tiles.map(t => G.spiralTileState(S, t.i) === 'fog'));
   solveAnim.clear();
   el.board.classList.remove('mode-explore', 'mode-flag', 'mode-bomb', 'mode-scroll');
   el.board.classList.add('mode-' + S.mode);
@@ -439,6 +471,7 @@ function renderHud() {
   el.floorSub.textContent = S.rift?.room === 'vault' ? tr('ui.rift.vaultHint')
     : S.rift?.room === 'swamp' ? tr('ui.rift.swampHint')
     : S.rift?.room === 'reliquary' ? tr('ui.rift.reliquaryHint')
+    : S.rift?.room === 'spiral' ? tr('ui.rift.spiralHint')
     : S.rift?.room === 'cinder' ? tr(S.rift.timeLeft ? 'ui.rift.cinderHint' : 'ui.rift.cinderCold', { n: S.rift.timeLeft ?? 0 })
     : tr('ui.hud.depth', { n: S.floor });
   const pct = Math.max(0, p.hp / G.maxHpOf(p));
@@ -737,15 +770,15 @@ function openBonus() {
     .map((st) => `<div class="opt"><span class="opt-ic">${svg(st.icon)}</span>
       <span class="opt-tx"><b>${G.levelStatName(st)}</b><span>${G.levelBonusValue(S, st.id)}</span></span></div>`)
     .join('');
-  const masteryRows = Object.entries(G.MASTERY_CARDS).filter(([id]) => G.masteryRank(S,id) > 0).map(([id,card]) =>
-    `<div class="opt mastery-card mastery-${card.path}"><span class="opt-ic">${svg(card.icon)}</span><span class="opt-tx"><b>${G.masteryName(id)} · ×${G.masteryRank(S,id)}</b><span>${G.masteryDesc(id)}</span></span></div>`).join('');
+  const masteryRows = Object.entries(G.LEGACY_MASTERIES).filter(([id]) => G.masteryRank(S,id) > 0).map(([id,card]) =>
+    `<div class="opt"><span class="opt-ic">${svg(card.icon)}</span><span class="opt-tx"><b>${G.masteryName(id)} · ×${G.masteryRank(S,id)}</b><span>${G.masteryDesc(id)}</span></span></div>`).join('');
   openSheet('bonus', `
     <div class="sheet-head">
       <div><h2 class="sheet-title">${tr('ui.bonus.title')}</h2><p class="sheet-sub">${tr('ui.bonus.sub', { n: G.levelBonusCount(S), lv: S.player.lv })}</p></div>
       <button class="icon-btn sheet-close" data-sheet="close" aria-label="${tr('ui.btn.close')}">${svg('close')}</button>
     </div>
     ${talentRow}
-    ${masteryRows}
+    ${masteryRows ? `<h3 class="help-h">${tr('ui.bonus.legacyMastery')}</h3>${masteryRows}` : ''}
     ${rows || (t || masteryRows ? '' : `<p class="log-empty">${tr('ui.bonus.empty')}</p>`)}
 <div class="sheet-actions"><button class="btn btn-primary btn-lg" data-sheet="close">${tr('ui.btn.close')}</button></div>`);
 }
@@ -1177,6 +1210,8 @@ function consume(events: GameEvent[]) {
       case 'bossNodeLit': { const c = tileCenter(e.i); fx.magic(c.x, c.y); toast(tr('ui.boss.node.lit'), 'magic'); break; }
       case 'bossNodeClear': { const c = tileCenter(e.i); fx.magic(c.x, c.y); break; }
       case 'blocked': audio.play('deny'); fx.shake(el.board); fx.haptic('light'); toast(tr('ui.toast.lethal'), 'bad'); break;
+      case 'fogBlocked': toast(tr('log.rift.fogBlocked'), 'warn'); break;
+      case 'fogLift': audio.play('open'); fx.haptic('light'); break;
       case 'chord': audio.play('open'); fx.haptic('medium'); break;
       case 'chordHint': {
         audio.play('deny');
@@ -1259,7 +1294,6 @@ function openDrawers() {
   // 天赋没选之前整局锁定，优先级高于一切抽屉
   if (S.talentPending) { openTalentDraw(); return true; }
   if (G.bossFightIndex(S) >= 0) { openCombat(G.bossFightIndex(S)); return true; }
-  if (S.floorBuildChoices) { openMastery(); return true; }
   if (S.levelChoices) { openLevelDraw(); return true; }
   if (S.relicChoices) { openRelicDraw(); return true; }
   if (S.pendingCombat >= 0) { openCombat(S.pendingCombat); return true; }
@@ -1276,7 +1310,7 @@ function openDrawers() {
   return false;
 }
 
-function guard() { const S = state; return busy || !S || S.status !== 'playing' || !!S.levelChoices || !!S.floorBuildChoices || !!S.talentPending; }
+function guard() { const S = state; return busy || !S || S.status !== 'playing' || !!S.levelChoices || !!S.talentPending; }
 
 function doTap(i: number) {
   const S = state!;
@@ -1465,7 +1499,10 @@ function openCombat(i: number) {
   const activeNode = nodes.find(v => G.bossNodeReady(S, v));
   const upcoming = activeNode ?? nodes[0];
   const recoveryCost = p.potions > 0 ? G.potionTurnCost(S) : null;
+  const pressure = duel && G.bossPressure(S, m);
+  const canAnswer = pressure && (pressure.kind === 'breath' || pressure.kind === 'surge' && p.scrolls > 0 || pressure.kind === 'verdict' && p.shield >= 3);
   const corePulse = duel && G.corePulseReady(m);
+  const shellChip = m.finalBoss && m.phaseId === 'shell' && f.deal > G.SHELL_CHIP_DAMAGE ? G.previewStrike(S, i, true) : null;
   const openingHint = m.finalBoss && Number.isFinite(G.heartOpeningCap(m)) ? tr('ui.boss.heartOpening') : '';
   const blastHint = m.finalBoss ? tr('ui.boss.heartBombs') : m.boss && !S.rift ? tr('ui.boss.bombRecoil', { pierce: Math.round(G.mobPierce(m) * 100) }) : '';
   const arenaHint = upcoming ? tr('ui.boss.node.hint.' + upcoming.bossNode)
@@ -1521,6 +1558,8 @@ function openCombat(i: number) {
     ${arenaHint ? `<p class="cpop-warn heart">${arenaHint}</p>` : ''}
     ${openingHint ? `<p class="cpop-warn heart">${openingHint}</p>` : ''}
     ${blastHint ? `<p class="cpop-warn">${blastHint}</p>` : ''}
+    ${pressure && !f.warded ? `<div class="duel-tools"><p class="cpop-warn heart">${tr('ui.boss.pressure.' + pressure.kind, { n: pressure.raw })}</p>${canAnswer ? `<button class="cpop-act" data-sheet="bossPressure" data-i="${i}">${tr('ui.boss.pressure.button.' + pressure.kind)}</button>` : ''}${pressure.kind === 'verdict' && p.potions > 0 ? `<button class="cpop-act" data-sheet="bossPressure" data-reserve="potion" data-i="${i}">${tr('ui.boss.pressure.button.potion')}</button>` : ''}</div>` : ''}
+    ${shellChip ? `<div class="duel-tools"><button class="cpop-act" data-sheet="shellChip" data-i="${i}" ${shellChip.lethal ? 'disabled' : ''}>${tr('ui.boss.shellChip', { n: G.SHELL_CHIP_DAMAGE })}</button></div>` : ''}
     ${corePulse ? `<div class="duel-tools"><p class="cpop-warn heart">${tr('ui.boss.corePulse', { n: G.corePulsePower(S) })}</p>${p.scrolls>0 ? `<button class="cpop-act" data-sheet="corePulse" data-i="${i}">${svg('scroll')}${tr('ui.boss.corePulseButton')}</button>` : ''}</div>` : ''}
     ${recoveryCost ? `<p class="cpop-warn">${tr('ui.potionTurn.' + recoveryCost)}</p>` : ''}
     ${ambushNote ? `<p class="cpop-warn">${ambushNote}</p>` : ''}
@@ -1634,19 +1673,6 @@ function openTheme() {
     </div>
     ${cards}`);
   audio.play('altar');
-}
-
-function openMastery() {
-  const S = state!;
-  const choices = S.floorBuildChoices ?? [];
-  if (!choices.length) return;
-  const options = choices.map(id => {
-    const card = G.MASTERY_CARDS[id as keyof typeof G.MASTERY_CARDS];
-    const rank = G.masteryRank(S, id);
-    const level = card.cap ? tr('ui.mastery.rank', { n: rank + 1, cap: card.cap }) + (rank ? '' : ' · ' + tr('ui.mastery.slotCost')) : tr('ui.mastery.repeat');
-    return `<button class="opt mastery-card mastery-${card.path}" data-sheet="mastery" data-id="${id}"><span class="opt-ic">${svg(card.icon)}</span><span class="opt-tx"><b>${G.masteryName(id)}</b><span>${G.masteryDesc(id)}</span><small>${tr('mastery.path.' + card.path)} · ${level}</small></span></button>`;
-  }).join('');
-  openSheet('mastery', `<div class="sheet-head"><div><h2 class="sheet-title">${tr('ui.mastery.title')}</h2><p class="sheet-sub">${tr('ui.mastery.sub', { floor: S.floor })}</p></div></div><p class="help-p">${tr('ui.mastery.slots', { n: G.masterySlotsUsed(S), cap: G.MASTERY_SLOT_CAP })}</p>${options}`, true);
 }
 
 let heldForExchange: string[] = [];
@@ -2692,6 +2718,8 @@ function onActionClick(e: MouseEvent) {
       if (!S.tiles[i]?.mob || S.tiles[i].mob!.hp <= 0) hideCombatPop();
       apply(evs); break;
     }
+    case 'bossPressure': { const i = +b.dataset.i!; if (presentAction(G.answerBossPressure(S, i, b.dataset.reserve === 'potion' ? 'potion' : 'shield'))) openCombat(i); break; }
+    case 'shellChip': { const i = +b.dataset.i!; if (presentAction(G.chipHeartShell(S, i))) openCombat(i); break; }
     case 'corePulse': { const i = +b.dataset.i!; if (presentAction(G.dampenCorePulse(S))) openCombat(i); break; }
     case 'potion': { const i = +b.dataset.i!; if (presentAction(G.usePotion(S))) openCombat(i); break; }
     case 'altar': { const i = +b.dataset.i!; closeSheet(); apply(G.altarChoose(S, i, b.dataset.choice!)); break; }
@@ -2739,11 +2767,6 @@ function onActionClick(e: MouseEvent) {
     case 'endingChoice': { const choice = b.dataset.choice; const evs = G.chooseEnding(S, choice!); closeSheet(); apply(evs); break; }
     case 'endingClose': { if (S) S.endingFloor = 0; saveRun(); closeSheet(); break; }
     case 'theme': { const id = b.dataset.choice; closeSheet(); apply(G.chooseTheme(S, id!)); break; }
-    case 'mastery': {
-      forceClose(); apply(G.chooseMastery(S, b.dataset.id!));
-      if (firstRunHelp && S.floor === 1) { firstRunHelp = false; if (!S.generated) openHelp(); }
-      break;
-    }
     case 'exchangePick': {
       const id = b.dataset.id!;
       if (heldForExchange.includes(id)) heldForExchange = heldForExchange.filter(x => x !== id);

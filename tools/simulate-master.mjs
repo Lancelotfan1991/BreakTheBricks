@@ -9,13 +9,14 @@ import { bossFindings, createBossJournal, summarizeBosses } from './boss-review.
 
 const by = (items, score) => items.reduce((best, a) => best === undefined || score(a) > score(best) ? a : best, undefined);
 const flagged = (t) => t.flagged;
-const dark = (t) => !t.revealed && t.kind !== 'wall'; // 石墙轮廓本来就可见
+const dark = (t) => !t.revealed && t.kind !== 'wall' && t.kind !== 'void'; // 地形轮廓本来就可见
+const reachableDark = (s, t) => dark(t) && G.isReachableTile(s, t.i);
 const mob = (t) => t.revealed && t.mob && t.mob.hp > 0;
 const mandatory = (t) => t.kind === 'boss' || (t.kind === 'elite' && !t.summoned);
 const noReading = new Set(['chest', 'potion', 'bomb', 'scroll']);
 const isReading = (t) => t.revealed && !mob(t) && !t.relicDrop && (t.used || !noReading.has(t.kind));
 export const scrollCoverage = (s,i) => [i,...G.neighbors(i,G.boardSizeOf(s))]
-  .filter(j => dark(s.tiles[j]) && !s.tiles[j].flagged).length;
+  .filter(j => reachableDark(s, s.tiles[j]) && !s.tiles[j].flagged).length;
 const clamp = (n) => Math.max(0, Math.min(1, n));
 
 // 约束传播 + 子集差分；暗格只读可见的旗、火、墙，不读内容和随机表。
@@ -86,11 +87,11 @@ function scoreLevel(s,id,style){
 const shopOrder = (s) => {
   const p=s.player;
   return [
-    [p.poison || p.antidotes < (s.floor>=10?2:1),'antidote'],
+    [p.poison || p.antidotes < (s.floor>=20?4:s.floor>=10?2:1),'antidote'],
     [p.hp < G.maxHpOf(p) * 0.6 && p.potions<2,'potion'],
     [p.scrolls < (s.player.sanity < 25 || s.floor>=25 ? 5 : 3),'scroll'],
     [p.bombs < (s.floor >= 20 ? 16 : 4),'bomb'],
-    [p.potions < 3,'potion'],
+    [p.potions < (s.floor>=20?5:3),'potion'],
     [p.shield < 2 && G.shopPrice(s,'shield') <= (p.hp < G.maxHpOf(p) * 0.65 ? 50 : s.floor+8),'shield'],
     [p.atk < 15 || G.shopPrice(s,'whet') < p.gold*0.25,'whet'],
     [G.maxHpOf(p) < 45 || G.shopPrice(s,'elixir') < p.gold*0.25,'elixir'],
@@ -185,7 +186,9 @@ export function masterRun(difficulty, seed, talent, {style='blast', keepTrace=fa
     const damage=G.bombDamage(s,t.mob);
     const bombsForKill=Math.ceil(t.mob.hp/damage)+(t.mob.reviveHp&&!t.mob.revived?Math.ceil(t.mob.reviveHp/damage):0);
     const canBomb=p.bombs>=bombsForKill;
-    const safeBomb=G.bossBombRecoil(s,t.mob)<p.hp;
+    const recoil=G.bossBombRecoil(s,t.mob);
+    const safeBomb=recoil<p.hp;
+    const intent=G.bossPressure(s,t.mob);
     const healThreshold=heart ? (t.mob.phaseId==='shell'?t.mob.hp+3:G.maxHpOf(p)*0.72) : Math.max(G.maxHpOf(p)*0.57, f.take+f.statusDamage+2);
     if(poison()) {act(G.useAntidote);return true;}
     const recoveryCost=G.potionTurnCost(s);
@@ -194,12 +197,23 @@ export function masterRun(difficulty, seed, talent, {style='blast', keepTrace=fa
     // 深层决斗的药水不是免费操作：安全能继续输出时，别把回合浪费在抬满血线。
     const urgentRecovery=recoveryCost!=='counter'||f.lethal||p.hp<=f.take+f.statusDamage+4;
     if(canHeal() && urgentRecovery && !recoveryDoom && !(recoveryCost&&finishing) && p.hp<G.maxHpOf(p) && p.hp<=healThreshold){act(G.usePotion);return true;}
+    if(intent && !f.warded && forced){
+      const net=Math.max(0,intent.raw-p.shield);
+      if(intent.kind==='breath' && net>2 && p.hp>hpCostOfStep()+2){act(G.answerBossPressure,t.i);return true;}
+      if(intent.kind==='surge' && p.scrolls>0 && net>=4 && p.hp>hpCostOfStep()){act(G.answerBossPressure,t.i);return true;}
+      if(intent.kind==='verdict' && net>0 && p.hp>hpCostOfStep()){
+        if(p.shield>=3){act(G.answerBossPressure,t.i);return true;}
+        if(p.potions>=2 && (net>=8 || p.hp<=net+f.take+5)){act(G.answerBossPressure,t.i,'potion');return true;}
+      }
+      if(intent.kind==='rupture' && p.bombs>0 && safeBomb && net>recoil){bomb(t.i);return true;}
+    }
     if(heart){
       if(t.mob.phaseId==='shell'){
         // 总反伤等于打掉的壳血；一次一小段能在中途用药，不用为壳浪费火药。
         if(f.blocked){
           const reflection=Math.min(damage,t.mob.hp);
           if(useHeartBombs&&p.bombs>0&&reflection+f.statusDamage<p.hp){bomb(t.i);return true;}
+          if(!G.previewStrike(s,t.i,true).lethal){act(G.chipHeartShell,t.i);return true;}
           return false;
         }
         act(G.strike,t.i);return true;
@@ -210,6 +224,10 @@ export function masterRun(difficulty, seed, talent, {style='blast', keepTrace=fa
       if(useHeartBombs && p.bombs>0 && (canBomb || f.lethal || f.take>0 || f.statusDamage>0 || (!f.kill && t.mob.phaseId==='core'))){bomb(t.i);return true;}
       if((f.blocked||f.doomLethal)&&!forced)return false;
       act(G.strike,t.i);return true;
+    }
+    // 别为了省炸弹而用贴身反击反复吃新毒；已能斩杀时则保留炸弹。
+    if(t.mob.boss && !s.rift && s.floor===30 && !f.kill && p.bombs>0 && safeBomb && (intent?.kind==='rupture' || !p.antidotes && recoil+2<f.take+f.statusDamage)){
+      bomb(t.i);return true;
     }
     if(!f.lethal && f.kill && f.take===0 && !(preferBomb()&&s.relics.includes('forge')&&p.bombs>=5&&damage>=t.mob.hp) && !(f.statusDamage>=4&&canBomb)){
       act(G.strike,t.i);return true;
@@ -226,20 +244,6 @@ export function masterRun(difficulty, seed, talent, {style='blast', keepTrace=fa
       const cost=G.relicRerollCost(s);
       if(id&&G.relicRerollsLeft(s)>0&&s.relicReroll<(s.floor<14?2:3)&&scoreRelic(id)<(s.floor<21?59:46)&&p.gold>=cost+11&&act(G.rerollRelics).some(e=>e.type==='reroll'))continue;
       act(G.chooseRelic,id);continue;
-    }
-    if(s.floorBuildChoices){
-      const supply={fieldNotes:p.scrolls<2?11:4,stipend:4,stamina:5,freshGuard:p.shield<2?7:2,charges:p.bombs<3?10:4,fieldChemist:p.antidotes<1?10:3};
-      const synergy={
-        deduction: talent==='treasureHunter'?15:8,
-        foresight: talent==='healer'?15:9,
-        edge: talent==='gladiator'?15:p.atk<10?12:8,
-        aftercare: talent==='brawler'?16:talent==='healer'?7:11,
-        powder: (talent==='treasureHunter'?14:10)+(s.relics.includes('blastCharge')?3:0),
-        salvage: (talent==='healer'?13:talent==='gladiator'?9:11)+(s.relics.includes('forge')?2:0),
-      };
-      const pathBias=style==='survey'?{deduction:7,foresight:7}:style==='melee'?{edge:7,aftercare:7}:{};
-      const score=id=>supply[id] ?? synergy[id]+(pathBias[id]??0)+G.masteryRank(s,id)*0.6;
-      act(G.chooseMastery,by(s.floorBuildChoices,score));continue;
     }
     if(s.levelChoices){act(G.chooseLevel,by(s.levelChoices,id=>scoreLevel(s,id,style)));continue;}
     if(s.themeChoices){
@@ -326,7 +330,7 @@ export function masterRun(difficulty, seed, talent, {style='blast', keepTrace=fa
     if(exit){
       const {room,timeLeft}=s.rift;
       const cinderDone=room==='cinder' && (!timeLeft || s.tiles.filter(t=>t.revealed&&t.kind==='chest'&&t.used).length>=3);
-      if(room==='plaza'||room==='swamp'||room==='reliquary'||cinderDone||(room!=='cinder'&&s.solved)||p.hp<G.maxHpOf(p)*0.4){act(G.tapTile,exit.i);continue;}
+      if(room==='plaza'||room==='swamp'||room==='reliquary'||room==='spiral'||cinderDone||(room!=='cinder'&&s.solved)||p.hp<G.maxHpOf(p)*0.4){act(G.tapTile,exit.i);continue;}
     }
     const mandatoryBoss=threats.find(t=>t.mob.finalBoss);
     if(mandatoryBoss){act(G.tapTile,mandatoryBoss.i);continue;}
@@ -338,14 +342,14 @@ export function masterRun(difficulty, seed, talent, {style='blast', keepTrace=fa
     const mustSearch=s.floor>=11&&s.floor<=30&&!s.keyHandle || s.floor>=31&&s.floor<=39&&!s.crackAccepted;
     const info=survey(s);
     // 在进内圈前主动承担可承受的已知风险，避免等到读完书才发现理智还太高。
-    const bait=by(s.tiles.filter(t=>dark(t)&&!t.fire&&(t.autoFlag||info.threat.has(t.i)&&!info.safe.has(t.i))),t=>Number(t.autoFlag));
+    const bait=by(s.tiles.filter(t=>reachableDark(s,t)&&!t.fire&&(t.autoFlag||info.threat.has(t.i)&&!info.safe.has(t.i))),t=>Number(t.autoFlag));
     if(losingReadings()&&bait&&p.hp>=Math.max(11,G.maxHpOf(p)*0.63)&&trainedAmbushes<5){
       trainedAmbushes++;act(G.tapTile,bait.i);continue;
     }
-    const flag=[...info.threat].find(i=>!s.tiles[i].flagged&&!info.safe.has(i));
+    const flag=[...info.threat].find(i=>G.isReachableTile(s,i)&&!s.tiles[i].flagged&&!info.safe.has(i));
     if(!losingReadings() && flag!==undefined && s.flags<G.flagCap(s)){act(G.toggleFlag,flag);continue;}
     const gapScore=i=>G.neighbors(i, G.boardSizeOf(s)).filter(j=>dark(s.tiles[j])&&!s.tiles[j].flagged).length;
-    const safe=by([...info.safe].filter(i=>!info.threat.has(i)&&!s.tiles[i].fire),gapScore);
+    const safe=by([...info.safe].filter(i=>G.isReachableTile(s,i)&&!info.threat.has(i)&&!s.tiles[i].fire),gapScore);
     const desirable=by(threats.filter(t=>{
       const f=G.previewStrike(s,t.i), d=G.bombDamage(s,t.mob);
       const canBurst=p.bombs>0 && d>=t.mob.hp && (!t.mob.reviveHp || t.mob.revived || p.bombs>=2 && d>=t.mob.reviveHp);
@@ -358,11 +362,11 @@ export function masterRun(difficulty, seed, talent, {style='blast', keepTrace=fa
     if(safe!==undefined && (!ready||mustSearch||p.sanity>=20||tally.maxFloor<12)) {tally.proofs++;risk='proof';act(G.tapTile,safe);continue;}
     // 找深层事件时接受可控的探索代价；已经拿到通行物且信息不足时不强制扫全层。
     if(ready && !mustSearch){act(G.tryDescend);continue;}
-    const target=by(s.tiles,t=>[t.i,...G.neighbors(t.i, G.boardSizeOf(s))].reduce((a,i)=>a+(dark(s.tiles[i])&&!s.tiles[i].flagged?(info.threat.has(i)?0.5:1):0),0));
+    const target=by(s.tiles.filter(t=>G.isReachableTile(s,t.i)),t=>[t.i,...G.neighbors(t.i, G.boardSizeOf(s))].reduce((a,i)=>a+(reachableDark(s,s.tiles[i])&&!s.tiles[i].flagged?(info.threat.has(i)?0.5:1):0),0));
     const coverage=target?scrollCoverage(s,target.i):0;
     if(p.scrolls>0 && target && coverage>=1 && (coverage>=3||safe===undefined)){scroll(target.i);continue;}
     const fireCost=G.fireDamage(s);
-    const candidates=s.tiles.filter(t=>dark(t)&&!flagged(t)&&!invalid.has(t.i)&&(!t.fire||p.hp>fireCost+2));
+    const candidates=s.tiles.filter(t=>reachableDark(s,t)&&!flagged(t)&&!invalid.has(t.i)&&(!t.fire||p.hp>fireCost+2));
     const known=by(candidates.filter(t=>info.safe.has(t.i)&&!info.threat.has(t.i)),t=>gapScore(t.i));
     if(known){tally.proofs++;risk='proof';act(G.tapTile,known.i);continue;}
     const guess=by(candidates.filter(t=>!info.threat.has(t.i)),t=>-clamp(info.risk.get(t.i)??0.27)-Number(t.fire)*0.7+gapScore(t.i)*0.015);
@@ -382,7 +386,7 @@ export function masterRun(difficulty, seed, talent, {style='blast', keepTrace=fa
   if(!stop && s.status==='playing')stop=tally.actions>=16000?'limit:'+lastAction:'no-progress';
   const result={difficulty,seed,talent,style,status:s.status,ending:s.ending,stop:s.deathCause||stop,floor:s.floor,hp:p.hp,maxHp:G.maxHpOf(p),sanity:p.sanity,atk:G.atkOf(s),def:G.defOf(s),lastBombs:p.bombs, bombDmg:G.bombDamage(s,{boss:true}),gold:p.gold,heartEntry,mastery:{...s.mastery},relics:s.relics.slice(),...tally,...(keepTrace?{trace}:{})};
   if(journal) {
-    result.review=reviewRun(result,journal.finish(),G.specialEventFloors(seed,'rift').filter(f=>f<=tally.maxFloor),G.MASTERY_CARDS);
+    result.review=reviewRun(result,journal.finish(),G.specialEventFloors(seed,'rift').filter(f=>f<=tally.maxFloor));
     result.review.bosses=bosses.finish();
     result.review.bossFindings=bossFindings(result.review.bosses);
   }

@@ -73,13 +73,14 @@ export interface Mob {
   xp: number; gold: number; burn: number; poison: number;
   elite: boolean; boss: boolean; mini: boolean;
   armorPierce?: number;
-  finalBoss?: boolean; phaseId?: HeartPhaseId; heartStage?: number; doomCharge?: number; phaseOpened?: boolean; corePulseUsed?: boolean; recoveryCaught?: boolean;
+  finalBoss?: boolean; phaseId?: HeartPhaseId; heartStage?: number; doomCharge?: number; phaseOpened?: boolean; corePulseUsed?: boolean; coreSecondPulseUsed?: boolean; recoveryCaught?: boolean; pressureHandled?: number;
   aura?: { atk: number; def: number } | null; reviveHp?: number; revived?: boolean;
   cut?: { def: number; atk: number }; shopkeeper?: boolean;
 }
 export interface Totem { charges?: number; dmg?: number; atk?: number; def?: number }
 export type BossNodeKind = 'furnace' | 'rift' | 'riftHeat' | 'riftTotem' | 'riftGrave' | 'outerSeal' | 'innerSeal';
-export type RiftRoom = 'swamp' | 'plaza' | 'treasure' | 'vault' | 'reliquary' | 'cinder';
+export type SpiralLayout = 'square' | 'wide' | 'frontier' | 'frontier-clues' | 'vortex';
+export type RiftRoom = 'swamp' | 'plaza' | 'treasure' | 'vault' | 'reliquary' | 'cinder' | 'spiral';
 export interface Tile {
   mimic?: boolean;
   bossNode?: BossNodeKind; bossNodeFlared?: boolean;
@@ -120,10 +121,10 @@ export interface GameState {
   trace?: { f: number; t: number; d: number; g: number }[];
   history?: { f: number; t: number; k: string; p: Record<string, unknown> | null }[];
   plan?: FloorPlan;
-  rift?: { room: RiftRoom; timeLeft?: number; home: BoardSnapshot } | null;
+  rift?: { room: RiftRoom; timeLeft?: number; fogStage?: number; spiralLayout?: SpiralLayout; home: BoardSnapshot } | null;
   riftSeen?: RiftRoom[];
   riftUsedFloors?: number[]; exchangeUsedFloors?: number[];
-  floorBuildAt?: number; floorBuildChoices?: string[] | null; mastery?: Record<string, number>;
+  mastery?: Record<string, number>; // 旧档里已取得的专精
   floorBombRebate?: number;
   growth: { frontier: number; bloodFloors: number[]; bloodFocus: boolean; bellFloors: number[]; hunterChests: number[];
     strataSteps: number; healerHp: number; rerolls: number };

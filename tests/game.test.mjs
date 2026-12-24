@@ -2,6 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as G from '../public/src/game.js';
 import { resolveEndingOffer } from './simulate.mjs';
+import { survey } from '../tools/simulate-master.mjs';
+import { buildSpiral } from '../public/src/game/spiral.js';
+import { boundMapView, zoomMapAt } from '../public/src/mapCamera.js';
 
 const find = (s, kind) => s.tiles.filter((t) => t.kind === kind);
 // 商店价格统一取整到 5，折扣后的期望值也照此换算
@@ -34,38 +37,220 @@ function startRift(room, seed = 4261) {
   return { s, portal: t };
 }
 
-test('每个新主线楼层只派发一次跨路线构筑，回退不会刷出另一份', () => {
-  const s = G.createRun('normal', 713);
-  assert.ok(G.chooseTalent(s, 'healer').some(e => e.type === 'masteryOffer'));
-  assert.equal(s.floorBuildChoices.length, 3);
-  assert.deepEqual(s.floorBuildChoices.map(id => G.MASTERY_CARDS[id].path), ['survey', 'duel', 'blast']);
-  const chosen = s.floorBuildChoices[0];
-  assert.deepEqual(G.chooseMastery(s, 'notAnOffer'), []);
-  assert.ok(G.chooseMastery(s, chosen).some(e => e.type === 'masteryChosen'));
-  assert.equal(G.masteryRank(s, chosen), 1);
-  assert.deepEqual(G.chooseMastery(s, chosen), []);
-  s.stairsFound = true;
-  assert.ok(G.tryDescend(s).some(e => e.type === 'masteryOffer'));
-  const load = G.deserialize(G.serialize(s));
-  assert.deepEqual(load.floorBuildChoices, s.floorBuildChoices);
-  G.chooseMastery(load, load.floorBuildChoices[1]);
-  load.floor = 1; G.buildFloor(load); load.stairsFound = true;
-  assert.ok(!G.tryDescend(load).some(e => e.type === 'masteryOffer'));
+test('漩涡：空隙和迷雾不能直接翻开、插旗、轰炸或探查', () => {
+  const { s } = startRift('spiral');
+  assert.deepEqual(G.boardSizeOf(s), { cols: 19, rows: 19 });
+  const gap = find(s, 'void')[0];
+  const exit = find(s, 'riftExit')[0];
+  const playable = i => G.isReachableTile(s, i);
+  assert.equal(exit.i, 9 * 19 + 9);
+  const center = [exit.i, exit.i + 1, exit.i + 19, exit.i + 20];
+  assert.deepEqual(center.map(i => s.tiles[i].kind), ['riftExit', 'chest', 'empty', 'empty']);
+  assert.ok(center.every(i => G.spiralTileState(s, i) === 'fog'));
+  assert.deepEqual(s.tiles.filter(t => t.revealed).map(t => t.i), [359,360], '入口在右下角');
+  assert.deepEqual(s.tiles.filter(t => G.spiralTileState(s, t.i) === 'edge').map(t => t.i), [339,340,341,358], '只开入口读数旁的雾边格');
+  assert.equal(G.spiralTileState(s, gap.i), 'void');
+  assert.equal(G.spiralTileState(s, exit.i), 'fog');
+  assert.equal(G.riftExitReady(s), false);
+  assert.equal(G.boardSolved(s), false);
+  const { turns } = s.stats;
+  G.tapTile(s, gap.i);
+  assert.ok(G.tapTile(s, exit.i).some(e => e.type === 'fogBlocked'));
+  assert.ok(G.toggleFlag(s, exit.i).some(e => e.type === 'fogBlocked'));
+  assert.equal(s.flags, 0);
+  s.player.bombs = s.player.scrolls = 2;
+  for (const mode of ['bomb', 'scroll']) {
+    G.setMode(s, mode);
+    G.tapTile(s, gap.i);
+    assert.ok(G.tapTile(s, exit.i).some(e => e.type === 'fogBlocked'));
+  }
+  assert.equal(s.player.bombs, 2);
+  assert.equal(s.player.scrolls, 2);
+  assert.equal(s.stats.turns, turns);
+  assert.ok(!exit.revealed && !gap.revealed);
+  const edge = s.tiles.find(t => G.spiralTileState(s, t.i) === 'edge');
+  const next = G.neighbors(edge.i, G.boardSizeOf(s)).find(i => G.spiralTileState(s, i) === 'fog');
+  assert.ok(G.toggleFlag(s, edge.i).some(e => e.type === 'flag'));
+  assert.equal(playable(next), false, '只标记边缘不会驱散');
+  assert.ok(G.tapTile(s, edge.i).some(e => e.type === 'fogLift'));
+  assert.equal(s.player.scrolls, 1);
+  assert.equal(playable(next), true);
+  assert.equal(s.tiles[next].revealed, false, '同一张卷轴不翻开刚散雾的新段');
+  assert.equal(playable(exit.i), false, '中央仍然不可达');
+  assert.equal(G.spiralTileState(s, 10 * 19 + 18), 'fog', '更远的同一段走廊仍是雾，不能整段开启');
 });
 
-test('长期专精只占三个槽：已经走的牌可以升级，其他路不能全点满', () => {
-  const s = fresh('normal', 601);
-  s.mastery = { deduction: 1, aftercare: 1, powder: 1 };
-  assert.equal(G.masterySlotsUsed(s), G.MASTERY_SLOT_CAP);
-  s.floorBuildChoices = ['foresight', 'edge', 'powder'];
-  assert.deepEqual(G.chooseMastery(s, 'edge'), []);
-  const base = G.bombBase(s);
-  assert.ok(G.chooseMastery(s, 'powder').some(e => e.type === 'masteryChosen'));
-  assert.equal(G.bombBase(s), base + 1);
-  s.stairsFound = true;
-  G.tryDescend(s);
-  const held = ['deduction', 'aftercare', 'powder'];
-  assert.ok(s.floorBuildChoices.every(id => G.MASTERY_CARDS[id].cap === 0 || held.includes(id)));
+test('漩涡：零格最多额外揭开四砖，不能整圈连锁', () => {
+  const { s } = startRift('spiral');
+  const before = s.tiles.filter(t => t.revealed).length;
+  const action = G.tapTile(s, 341);
+  assert.ok(action.some(e => e.type === 'fogLift'));
+  assert.ok(s.tiles[341].revealed);
+  const revealed = s.tiles.filter(t => t.revealed).length - before;
+  assert.ok(revealed > 1 && revealed <= 5, '只顺带揭开四块以内的安全砖');
+  assert.equal(G.spiralTileState(s, 37), 'fog', '外圈远处仍不可翻');
+});
+
+test('漩涡：两种布雷均可无伤推到中央，读档不跳段，离开回原层', () => {
+  for (const seed of [4261, 4262]) {
+    let { s } = startRift('spiral', seed);
+    const floor = s.floor;
+    const mainBefore = s.rift.home.tiles;
+    const startHp = s.player.hp;
+    assert.deepEqual([find(s, 'monster').length, find(s, 'trap').length], seed === 4261 ? [9,21] : [8,20]);
+    assert.equal(find(s, 'bomb').length, 0, '不把增加危险误做成投放炸弹');
+    assert.ok(find(s, 'monster').every(t => t.mob?.hp > 0));
+    assert.deepEqual([s.tiles[359].n, s.tiles[360].n], [1,0], '入口直接给出一对能联立的读数');
+    const opening = survey(s);
+    assert.ok(opening.safe.has(340) && opening.safe.has(341), '两个向前的格都能由 0 推出');
+    assert.ok(!opening.safe.has(358), '两条读数不能把侧边的危险误认作安全');
+    assert.ok(find(s, 'monster').some(t => t.i % 19 >= 16 && t.i >= 19 * 4 && t.i < 19 * 15), '直道中段也有危险');
+    s.player.scrolls = s.player.bombs = s.player.potions = 0;
+    let sawTrappedEdge = false, sawMonsterEdge = false, moves = 0, nonZeroMoves = 0;
+    while (!G.riftExitReady(s) || !find(s, 'chest')[0].revealed) {
+      assert.ok(moves++ < 130, '不要在雾边循环或停止');
+      sawTrappedEdge ||= find(s, 'trap').some(t => G.spiralTileState(s, t.i) === 'edge');
+      sawMonsterEdge ||= find(s, 'monster').some(t => G.spiralTileState(s, t.i) === 'edge');
+      const info = survey(s);
+      const choices = [...info.safe].filter(j => G.isReachableTile(s, j) && !info.threat.has(j));
+      const i = choices[0];
+      assert.notEqual(i, undefined, '原型的必经路不要求盲猜');
+      if (!choices.some(j => G.neighbors(j, G.boardSizeOf(s)).some(k => s.tiles[k].revealed && s.tiles[k].n === 0))) nonZeroMoves++;
+      G.tapTile(s, i);
+      if (moves === 20) {
+        const frontier = s.tiles.filter(t => G.spiralTileState(s, t.i) === 'edge').map(t => t.i);
+        const saved = JSON.parse(G.serialize(s));
+        saved.rift.fogStage = 99;
+        s = G.deserialize(JSON.stringify(saved));
+        assert.deepEqual(s.tiles.filter(t => G.spiralTileState(s, t.i) === 'edge').map(t => t.i), frontier);
+        assert.equal(G.spiralTileState(s, find(s, 'riftExit')[0].i), 'fog');
+      }
+    }
+    assert.ok(sawTrappedEdge && sawMonsterEdge, '发亮的雾边既可能有陷阱，也可能有怪物');
+    assert.ok(nonZeroMoves >= 28, '推进不只是连点零格');
+    assert.equal(s.stats.kills, 0, '能用推理避开战斗');
+    assert.equal(s.player.hp, startHp);
+    const [reward] = find(s, 'chest');
+    assert.ok(G.tapTile(s, reward.i).some(e => e.type === 'relicOffer'));
+    G.chooseRelic(s, s.relicChoices[0]);
+    assert.ok(G.tapTile(s, find(s, 'riftExit')[0].i).some(e => e.type === 'riftTravel'));
+    assert.equal(s.rift, null);
+    assert.equal(s.floor, floor);
+    assert.deepEqual(s.tiles, mainBefore);
+  }
+});
+
+test('漩涡：两圈直道等宽、保持隔断，中央保留四格房间', () => {
+  const { s } = startRift('spiral');
+  assert.equal(G.riftName('spiral'), '漩涡');
+  const open = (x, y) => s.tiles[y * 19 + x].kind !== 'void';
+  for (let y = 3; y <= 18; y++) {
+    assert.deepEqual([15,16,17,18].map(x => open(x,y)), [false,true,true,true]);
+    assert.deepEqual([0,1,2].map(x => open(x,y)), [true,true,true]);
+  }
+  for (let y = 7; y <= 14; y++) {
+    assert.deepEqual([3,4,5,6].map(x => open(x,y)), [false,true,true,true]);
+    assert.deepEqual([11,12,13,14].map(x => open(x,y)), [false,true,true,true]);
+  }
+  for (const y of [9,10]) assert.deepEqual([7,8,9,10,11].map(x => open(x,y)), [false,false,true,true,false]);
+});
+
+test('地图相机：缩放围绕指针，拖动限制在有效视窗，回到全图时归中', () => {
+  const view = zoomMapAt({ x: -20, y: 10, scale: 1.5 }, 3, { x: 75, y: -30 });
+  assert.deepEqual(view, { x: -115, y: 50, scale: 3 });
+  assert.equal((75 - view.x) / view.scale, (75 + 20) / 1.5);
+  assert.equal((-30 - view.y) / view.scale, (-30 - 10) / 1.5);
+  const viewport = { width: 360, height: 440 }, board = { width: 340, height: 340 };
+  assert.deepEqual(boundMapView({ x: 900, y: -900, scale: 2 }, viewport, board), { x: 160, y: -120, scale: 2 });
+  assert.deepEqual(boundMapView(zoomMapAt(view, 0, { x: 140, y: 120 }), viewport, board), { x: 0, y: 0, scale: 1 });
+  assert.equal(zoomMapAt(view, 100, { x: 0, y: 0 }).scale, 3.5);
+});
+
+test('漩涡：旧版 13×13 回廊仍可读档，不被强换成 19×19', () => {
+  let { s } = startRift('spiral');
+  s.rift.spiralLayout = 'square';
+  s.tiles = s.tiles.slice(0, 169).map((t, i) => ({ ...t, i, kind: 'empty', revealed: false, chest: null }));
+  buildSpiral(s);
+  G.recalc(s);
+  assert.ok(G.tapTile(s, 154).some(e => e.type === 'fogLift'));
+  s = G.deserialize(G.serialize(s));
+  assert.deepEqual(G.boardSizeOf(s), { cols: 13, rows: 13 });
+  assert.equal(s.rift.fogStage, 1);
+  assert.equal(find(s, 'riftExit')[0].i, 84);
+});
+
+test('漩涡：旧版 9×11 回廊存档可继续，不被强换成新版地图', () => {
+  let { s } = startRift('spiral');
+  delete s.rift.spiralLayout;
+  s.tiles = s.tiles.slice(0, 99).map((t, i) => ({ ...t, i, kind: 'empty', revealed: false, chest: null }));
+  buildSpiral(s);
+  G.recalc(s);
+  assert.ok(G.tapTile(s, 2).some(e => e.type === 'fogLift'));
+  s = G.deserialize(G.serialize(s));
+  assert.deepEqual(G.boardSizeOf(s), { cols: 9, rows: 11 });
+  assert.equal(s.rift.fogStage, 1);
+  assert.equal(find(s, 'riftExit')[0].i, 49);
+  assert.ok(G.isReachableTile(s, 3));
+  assert.ok(!G.isReachableTile(s, 49));
+});
+
+test('区域按主题引入怪物状态：首章无毒火，沼泽有毒，地狱有着火，墓园有复活', () => {
+  const mobsAt = (floor, theme = null) => {
+    const s = G.createRun('normal', 918);
+    s.floor = floor;
+    if (theme) s.actThemes[G.actOf(floor)] = theme;
+    G.buildFloor(s);
+    G.ensureBoard(s, 30);
+    return s.tiles.flatMap(t => t.mob ? [t.mob] : []);
+  };
+  for (let f = 1; f <= 10; f++) {
+    const mobs = mobsAt(f);
+    assert.ok(mobs.length);
+    assert.ok(mobs.every(m => !m.poison && !m.burn && !m.reviveHp));
+  }
+  const inferno = mobsAt(20, 'inferno');
+  assert.ok(inferno.some(m => m.burn > 0));
+  assert.ok(inferno.every(m => !m.poison && !m.reviveHp));
+  const grave = mobsAt(29, 'grave');
+  assert.ok(grave.length && grave.every(m => m.reviveHp > 0 && !m.poison && !m.burn));
+  assert.ok(mobsAt(20, 'totem').every(m => !m.poison && !m.burn && !m.reviveHp));
+  const { s } = startRift('swamp');
+  G.ensureBoard(s, 24);
+  const swamp = find(s, 'monster');
+  assert.ok(swamp.length && swamp.every(t => t.mob.poison > 0 && !t.mob.burn));
+});
+
+test('选职业和进入主线新楼层不再弹三选一，可直接翻格', () => {
+  const s = G.createRun('normal',713);
+  const chosen=G.chooseTalent(s,'healer');
+  assert.ok(chosen.some(e=>e.type==='talentPick'));
+  assert.ok(!chosen.some(e=>e.type==='masteryOffer'));
+  assert.ok(G.tapTile(s,30).length);
+  assert.ok(s.generated);
+  s.stairsFound=true;s.hasKey=true;
+  const down=G.tryDescend(s);
+  assert.ok(down.some(e=>e.type==='descend'));
+  assert.ok(!down.some(e=>e.type==='masteryOffer'));
+  assert.ok(!Object.hasOwn(s,'floorBuildChoices'));
+  assert.ok(G.tapTile(s,30).length);
+  assert.ok(s.generated);
+});
+
+test('旧版存档丢弃未选择的楼层弹窗，保留已兑现能力、面板和背包', () => {
+  const s=fresh('normal',601);
+  const data=JSON.parse(G.serialize(s));
+  data.floorBuildAt=1;data.floorBuildChoices=['stamina','fieldChemist','powder'];
+  data.mastery={powder:2,edge:1,fieldChemist:4,salvage:1};
+  data.player.atk+=1;data.player.antidotes=4;
+  const load=G.deserialize(JSON.stringify(data));
+  assert.ok(load);
+  assert.ok(!Object.hasOwn(load,'floorBuildChoices'));
+  assert.ok(!Object.hasOwn(load,'floorBuildAt'));
+  assert.equal(G.bombBase(load),G.bombBase(s)+2);
+  assert.equal(G.masteryRank(load,'salvage'),1);
+  assert.equal(load.player.atk,s.player.atk+1);
+  assert.equal(load.player.antidotes,4);
+  assert.equal(G.masteryRank(load,'stamina'),0);
 });
 
 test('等价交换：同级替换收回仍随身的属性，废弃遗物不会重进奖池', () => {
@@ -1229,7 +1414,7 @@ test('大地心脏：核心阶段蓄势、回血，并在第五回合发动终�
   const s = G.createRun('normal', 912);
   s.floor = G.MAX_FLOOR; G.buildFloor(s); G.ensureBoard(s, 30);
   const t = find(s, 'boss')[0], m = t.mob, p = s.player;
-  m.aura = null; m.hp = G.HEART.core.hp; m.phaseId = 'core'; m.heartStage = 3; m.atk = G.HEART.core.atk; m.def = G.HEART.core.def; m.doomCharge = 0;
+  m.aura = null; m.maxHp = m.hp = G.HEART.core.hp; m.phaseId = 'core'; m.heartStage = 3; m.atk = G.HEART.core.atk; m.def = G.HEART.core.def; m.doomCharge = 0;
   Object.assign(p, { hp: 100, maxHp: 100, atk: 1, def: 999, shield: 0, sanity: 100, thorns: 0, freeKill: false, burn: null, poison: null, defBreak: null, focus: 0 });
   G.strike(s, t.i);
   assert.equal(m.atk, G.HEART.core.atk + G.HEART.core.grow);
@@ -1243,6 +1428,23 @@ test('大地心脏：核心阶段蓄势、回血，并在第五回合发动终�
   G.strike(s, t.i);
   assert.equal(s.status, 'dead');
   assert.equal(p.hp, 0, '终焉直接抹杀');
+});
+
+test('核心在第三次蓄力开启第二次过载，续档保留首轮已处理的信息', () => {
+  let s=arenaBossTest(50).s;
+  const i=find(s,'boss')[0].i;
+  Object.assign(s.tiles[i].mob,{phaseId:'core',heartStage:3,phaseOpened:true,doomCharge:1});
+  s.forcedCombat=s.pendingCombat=i;
+  s.player.scrolls=2;
+  assert.ok(G.dampenCorePulse(s).some(e=>e.type==='bossPulseDamped'));
+  assert.equal(G.corePulseReady(s.tiles[i].mob),false);
+  s=G.deserialize(G.serialize(s));
+  assert.equal(G.corePulseReady(s.tiles[i].mob),false);
+  s.tiles[i].mob.doomCharge=3;
+  assert.ok(G.dampenCorePulse(s).some(e=>e.type==='bossPulseDamped'));
+  assert.equal(s.player.scrolls,0);
+  assert.equal(s.tiles[i].mob.doomCharge,3);
+  assert.equal(G.corePulseReady(s.tiles[i].mob),false);
 });
 
 test('大地心脏：炸弹击杀外壳后，反伤按实际伤害返还，触手满血接上', () => {
@@ -2487,7 +2689,7 @@ test('补给遗物：铁胃 / 铸币印 / 深口袋 / 神恩', () => {
   assert.equal(e.player.hp, 5 + Math.ceil(e.player.maxHp * 0.75));
 });
 
-test('下行遗物：探矿罗盘翻倍、炼金壶隔层给药、旗帜领主按正确旗数回血', () => {
+test('下行遗物：探矿罗盘翻倍、炼金壶在首次抵达指定层给药、旗帜领主按正确旗数回血', () => {
   const s = fresh('normal', 99);
   grant(s, 'prospector'); grant(s, 'alchemist');
   const p0 = s.player.potions, g0 = s.player.gold;
@@ -2495,10 +2697,14 @@ test('下行遗物：探矿罗盘翻倍、炼金壶隔层给药、旗帜领主�
   G.tryDescend(s);
   assert.equal(s.player.potions, p0, '第 1 层（奇数）下行不应给药');
   assert.equal(s.player.gold - g0, G.floorGold(1) * 2);
-  s.stairsFound = true; s.hasKey = true;
   const p1 = s.player.potions;
+  atFloor(s,5);
+  s.stairsFound = true; s.hasKey = true;
   G.tryDescend(s);
-  assert.equal(s.player.potions, p1 + 1, '第 2 层（偶数）下行应给药');
+  assert.equal(s.player.potions, p1 + 1, '首次进入第 6 层发药');
+  atFloor(s,5);s.stairsFound = true; s.hasKey = true;
+  G.tryDescend(s);
+  assert.equal(s.player.potions, p1 + 1, '回退不重发药');
 
   const b = arena(99);
   grant(b, 'bannerLord');
@@ -4305,7 +4511,7 @@ test('没有宝藏猎人与寻宝铃时，普通层不刷宝箱', () => {
   }
 });
 
-test('医者：开局与每次下行各入包 1 瓶药水', () => {
+test('医者：开局及首次到达 4 的倍数主线层发药', () => {
   const s = fresh('normal', 41);
   const potions0 = s.player.potions;
   const evs = G.chooseTalent(s, 'healer');
@@ -4316,7 +4522,10 @@ test('医者：开局与每次下行各入包 1 瓶药水', () => {
   const before = s.player.potions;
   G.tryDescend(s);
   assert.equal(s.floor, 2);
-  assert.equal(s.player.potions, before + 1, '下行进入新层再发 1 瓶');
+  assert.equal(s.player.potions, before, '常规下楼不发药');
+  atFloor(s,3);s.stairsFound=true;s.hasKey=true;
+  G.tryDescend(s);
+  assert.equal(s.player.potions,before+1);
 
   const plain = fresh('normal', 42);
   const base = plain.player.potions;
@@ -4361,10 +4570,10 @@ test('猎手水囊：击杀按概率掉药水，同种子回放一致', () => {
   assert.deepEqual(a, b, '同种子回放一致');
   assert.equal(run(11, false).drops, 0, '没有遗物就不掉');
   let drops = 0, kills = 0;
-  for (let seed = 1; seed <= 30; seed++) { const r = run(seed, true); drops += r.drops; kills += r.kills; }
+  for (let seed = 1; seed <= 300; seed++) { const r = run(seed, true); drops += r.drops; kills += r.kills; }
   assert.ok(drops > 0, '带遗物应能掉出药水');
   const rate = drops / kills;
-  assert.ok(rate > 0.08 && rate < 0.25, `长期掉率应接近 ${Math.round(G.RELIC_KILL_POTION_CHANCE * 100)}%（实际 ${(rate * 100).toFixed(1)}%）`);
+  assert.ok(rate > 0.025 && rate < 0.075, `长期掉率应接近 ${Math.round(G.RELIC_KILL_POTION_CHANCE * 100)}%（实际 ${(rate * 100).toFixed(1)}%）`);
 });
 
 test('浓炼药液：每瓶药水额外回复 30 点，与医者、铁胃叠加', () => {
@@ -4690,7 +4899,7 @@ test('30 层：同一个半血破绽按主题产生不同的徒手代价', () =>
     const { s, boss } = arenaBossTest(30, theme);
     const node = s.tiles.find(t => t.bossNode === key);
     assert.ok(node?.revealed);
-    assert.equal(boss.mob.poison, 4);
+    assert.equal(boss.mob.poison, 0, '主线首领不抢在沼泽之前教学剧毒');
     assert.equal(G.bossNodeReady(s, node), false);
     assert.ok(G.strike(s, boss.i).some(e => e.type === 'bossNodeLit'));
     assert.equal(boss.mob.hp, Math.ceil(boss.mob.maxHp / 2));
@@ -4721,6 +4930,88 @@ test('30 层墓园：炸掉墓锚仍有复活；反震清空第一管血也必�
   assert.ok(!events.some(e => e.type === 'bossDown'));
   assert.equal(boss.mob.hp, revive);
   assert.equal(boss.mob.revived, true);
+});
+
+test('10 层：龙息提前预告，伏低推进状态且只吃少量伤害', () => {
+  const {s,boss}=arenaBossTest(10);
+  Object.assign(s.player,{atk:10,maxHp:100,hp:100,shield:0});
+  G.strike(s,boss.i);
+  const intent=G.bossPressure(s,boss.mob);
+  assert.equal(intent?.kind,'breath');
+  s.player.burn=s.player.poison=null;
+  assert.equal(G.previewStrike(s,boss.i).statusDamage,intent.raw);
+  const before=s.player.hp, turns=s.stats.turns;
+  const next=G.answerBossPressure(s,boss.i);
+  assert.ok(next.some(e=>e.type==='bossPressure'&&e.answer==='brace'));
+  assert.equal(s.player.hp,before-2);
+  assert.equal(s.stats.turns,turns+1);
+  assert.equal(G.bossPressure(s,boss.mob),null);
+});
+
+test('20 层：炉子影响共鸣，消耗一张卷轴后不再触发', () => {
+  const {s,boss}=arenaBossTest(20,'inferno');
+  const furnace=s.tiles.find(t=>t.bossNode==='furnace');
+  Object.assign(s.player,{atk:40,hp:80,maxHp:100,scrolls:1});
+  G.strike(s,boss.i);
+  assert.equal(G.bossPressure(s,boss.mob)?.kind,'surge');
+  const raw=G.bossPressure(s,boss.mob).raw;
+  G.tapTile(s,furnace.i);
+  assert.ok(G.bossPressure(s,boss.mob).raw<raw);
+  assert.ok(G.answerBossPressure(s,boss.i).some(e=>e.answer==='scroll'));
+  assert.equal(s.player.scrolls,0);
+  assert.equal(G.bossPressure(s,boss.mob),null);
+});
+
+test('30 层：拆机关后回卷，炸弹能在伤害结算前打断', () => {
+  const {s,boss}=arenaBossTest(30,'totem');
+  G.strike(s,boss.i);
+  const node=s.tiles.find(t=>t.bossNode==='riftTotem');
+  s.mode='explore';G.tapTile(s,node.i);
+  assert.equal(G.bossPressure(s,boss.mob)?.kind,'rupture');
+  G.setMode(s,'bomb');
+  const result=G.tapTile(s,boss.i);
+  assert.ok(result.some(e=>e.type==='bossPressure'&&e.answer==='bomb'));
+  assert.equal(G.bossPressure(s,boss.mob),null);
+});
+
+test('40 层：审判可舍弃一瓶药水引开，不获得治疗', () => {
+  const {s,boss}=arenaBossTest(40);
+  s.mode='explore';G.tapTile(s,s.tiles.find(t=>t.bossNode==='outerSeal').i);
+  G.strike(s,boss.i);
+  G.tapTile(s,s.tiles.find(t=>t.bossNode==='innerSeal').i);
+  assert.equal(G.bossPressure(s,boss.mob)?.kind,'verdict');
+  s.player.shield=0;s.player.potions=1;
+  assert.deepEqual(G.answerBossPressure(s,boss.i),[]);
+  s.player.burn=s.player.poison=null;
+  const hp=s.player.hp;
+  const out=G.answerBossPressure(s,boss.i,'potion');
+  assert.ok(out.some(e=>e.type==='bossPressure'&&e.answer==='potion'));
+  assert.equal(s.player.hp,hp);
+  assert.equal(s.player.potions,0);
+  assert.equal(G.bossPressure(s,boss.mob),null);
+});
+
+test('终局外壳轻击预演一致，低生命上限不再只能靠炸弹破壳', () => {
+  const {s,boss}=arenaBossTest(50);
+  Object.assign(s.player,{hp:29,maxHp:29,atk:200,def:0,sanity:100});
+  assert.ok(G.previewStrike(s,boss.i).lethal);
+  assert.equal(G.previewStrike(s,boss.i,true).reflect,G.SHELL_CHIP_DAMAGE);
+  assert.ok(G.chipHeartShell(s,boss.i).some(e=>e.type==='damage'&&e.source==='reflect'&&e.amount===G.SHELL_CHIP_DAMAGE));
+  assert.equal(s.player.hp,29-G.SHELL_CHIP_DAMAGE);
+});
+
+test('主线每层最多一瓶地面药，困难开局库存按难度配置', () => {
+  let barren=0;
+  for(let f=1;f<=G.MAX_FLOOR;f++){
+    const s=G.createRun('hard',170001+f*7919);
+    assert.equal(s.player.potions,G.DIFFICULTIES.hard.potions);
+    atFloor(s,f);
+    const medicine=find(s,'potion').length;
+    assert.ok(medicine<=1);
+    if(f===1 || f<50 && G.isBossFloor(f))assert.equal(medicine,1);
+    if(!medicine)barren++;
+  }
+  assert.ok(barren>=10);
 });
 
 test('20 层：图腾巨像保留三座图腾；熔炉路线可避开热浪，也能带着灼烧抢攻', () => {

@@ -8,11 +8,11 @@ export function createBossJournal(game) {
       let row = rows.get(floor);
       if (!row) {
         row = { floor, boss: null, won: false, hits: 0, strikes: 0, bombs: 0, nodes: 0, nodeBombs: 0,
-          hpLoss: 0, floorHpLoss: 0, floorBombs: 0, potions: 0, recoveryTurns: 0, recoveryDamage: 0, charges: 0, tentacleCounters: 0, corePulses: 0, coreDampened: 0, phases: {} };
+          hpLoss: 0, floorHpLoss: 0, floorBombs: 0, potions: 0, recoveryTurns: 0, recoveryDamage: 0, charges: 0, tentacleCounters: 0, corePulses: 0, coreDampened: 0, phases: {}, pressure: {} };
         rows.set(floor, row);
       }
       if (row.won) return;
-      const tile = (fn === game.strike || fn === game.tapTile) && s.tiles[args[0]];
+      const tile = (fn === game.strike || fn === game.chipHeartShell || fn === game.tapTile) && s.tiles[args[0]];
       const boss = tile?.kind === 'boss' && tile.mob?.hp > 0 ? tile.mob : null;
       const phase = boss?.phaseId;
       const snapshot = boss && !row.hits ? { boss: boss.id, entryHp: player.hp, entryMaxHp: game.maxHpOf(player),
@@ -45,6 +45,7 @@ export function createBossJournal(game) {
           if (e.type === 'bossCharge') row.charges++;
           if (e.type === 'bossPulse') row.corePulses++;
           if (e.type === 'bossPulseDamped') row.coreDampened++;
+          if (e.type === 'bossPressure') row.pressure[e.answer] = (row.pressure[e.answer] ?? 0) + 1;
           if (e.type === 'status' && e.id === 'heartTentacle') row.tentacleCounters++;
           if ((e.type === 'bossDown' && !e.side) || (e.type === 'win' && floor === 50)) row.won = true;
         }
@@ -72,6 +73,7 @@ export function summarizeBosses(journals) {
       minimumHits: wins.filter(r=>r.hits <= (floor===50?3:floor===30||floor===40?2:1)).length,
       corePulses: fights.reduce((n,r)=>n+r.corePulses,0), coreDampened: fights.reduce((n,r)=>n+r.coreDampened,0),
       chargeSeen: fights.filter(r=>r.charges>0).length, tentacleCounterSeen: fights.filter(r=>r.tentacleCounters>0).length,
+      pressure:fights.reduce((a,r)=>{for(const [k,n] of Object.entries(r.pressure??{})) a[k]=(a[k]??0)+n; return a;},{}),
       bombDamageMedian: med('bombDamage') };
   });
 }

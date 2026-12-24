@@ -349,6 +349,14 @@ body.boss-floor .vignette{background:radial-gradient(115% 85% at 50% 42%,transpa
 
 /* ── 棋盘 ───────────────────────────────── */
 .board-wrap{position:relative;flex:1;min-height:0;display:flex;align-items:center;justify-content:center;gap:6px;padding:2px 0}
+.map-viewport,.map-world{display:contents}
+.board-wrap.map-camera-on .map-viewport{
+  display:block;position:relative;isolation:isolate;border-radius:6px;overflow:hidden;overflow:clip;touch-action:none
+}
+.board-wrap.map-camera-on .map-world{display:block;transform-origin:center}
+.map-viewport:focus-visible{outline:2px solid #a4e8ef;outline-offset:2px}
+.map-viewport.is-zoomed,.map-viewport.is-zoomed .tile{cursor:grab}
+.map-viewport.is-dragging,.map-viewport.is-dragging .tile{cursor:grabbing}
 .board-frame{flex:none;position:relative;padding:7px;border-radius:16px;
   background:linear-gradient(160deg,#3a2a46,#1a1222 60%,#241a2e);
   border:1px solid rgba(255,255,255,.08);
@@ -481,6 +489,42 @@ body.boss-floor .vignette{background:radial-gradient(115% 85% at 50% 42%,transpa
 .tile.tile-rift-locked{color:#9f9ab8;border-color:#7e7290;background:#241d35}
 .tile-rift-event .tile-num{position:absolute;left:2px;top:1px;font-size:calc(var(--tile)*.25);line-height:1.15}
 .tile .rift-cost{font-size:calc(var(--tile)*.27);color:#fff;line-height:1}
+.board-wrap[data-rift="spiral"] .board-frame{border-color:#425a6a;background:#0e161e}
+.board-wrap[data-rift="spiral"] .tile{border-radius:0}
+.tile.tile-void{visibility:hidden;pointer-events:none}
+.board-wrap[data-rift="spiral"] .tile-hidden:not(.tile-flag){
+  background:#344757;border:1px solid #405668;box-shadow:none
+}
+.board-wrap[data-rift="spiral"] .tile-hidden::before,.board-wrap[data-rift="spiral"] .tile-hidden:not(.tile-fog-edge)::after{content:none}
+.board-wrap[data-rift="spiral"] .tile-rev.tile-clue{
+  background:#152431;border-color:#203342;box-shadow:none
+}
+.board-wrap[data-rift="spiral"] .board{position:relative}
+.board-wrap[data-rift="spiral"] .tile.tile-fog{
+  background:transparent;border:0;box-shadow:none;cursor:not-allowed;transform:none
+}
+.board-mist{position:absolute;inset:0;width:100%;height:100%;z-index:2;overflow:visible;pointer-events:none}
+.board-mist-body,.board-mist-wisp{transform-box:view-box;transform-origin:center}
+.board-mist-body{animation:boardMistBody 12s ease-in-out infinite alternate}
+.board-mist-wisp{animation:boardMistWisp 16s ease-in-out -6s infinite alternate}
+.board-mist:not(.has-mist) .board-mist-body,.board-mist:not(.has-mist) .board-mist-wisp{animation-play-state:paused}
+@keyframes boardMistBody{
+  from{opacity:.50;transform:translate(-1.10px,.44px) scale(1.035)}
+  to{opacity:.84;transform:translate(1.28px,-.48px) scale(1.10)}
+}
+@keyframes boardMistWisp{
+  from{opacity:.32;transform:translate(1.22px,.28px) scale(1.09)}
+  to{opacity:.61;transform:translate(-1.10px,-.66px) scale(1.025)}
+}
+@media (prefers-reduced-motion:reduce){
+  .board-mist-body{animation:none;opacity:.68}
+  .board-mist-wisp{animation:none;opacity:.43}
+}
+.board-wrap[data-rift="spiral"] .tile.tile-fog-edge{z-index:3}
+.board-wrap[data-rift="spiral"] .tile.tile-fog-edge::after{
+  content:"";position:absolute;inset:2px;height:auto;background:none;border:1px solid #a4e8ef;
+  box-shadow:inset 0 0 5px #a4e8ef55;pointer-events:none
+}
 .board-wrap[data-rift="reliquary"] .board-frame{border-color:#b182cf}
 .board-wrap[data-rift="cinder"] .board-frame{border-color:#ea8754}
 .board-wrap[data-rift="swamp"] .board-frame{border-color:#85b359}
@@ -1041,8 +1085,6 @@ body.boss-floor .vignette{background:radial-gradient(115% 85% at 50% 42%,transpa
 .duel-tools{display:flex;flex-wrap:wrap;gap:5px;margin:.4em 0}.duel-tools .cpop-act{flex:1 1 auto}
 .boss-duel-active .board,.boss-duel-active .actionbar{pointer-events:none}
 @keyframes bossDuelIn{from{opacity:0;transform:translate(-50%,-47%) scale(.94)}to{opacity:1;transform:translate(-50%,-50%) scale(1)}}
-.mastery-card{margin-bottom:8px}.mastery-card small{display:block;margin-top:2px;color:#c8b9de}
-.mastery-survey .opt-ic{color:#9ce8d9}.mastery-duel .opt-ic{color:#f6a7ba}.mastery-blast .opt-ic{color:#ffcd8c}
 .exchange-item[aria-pressed="true"]{border:1px solid #d3abff;background:#3d2852}
 .st-toxin{border-color:#87a448!important;color:#d5ed92}
 /* ── 战斗气泡：贴着怪物，不遮挡棋盘 ── */

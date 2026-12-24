@@ -5,16 +5,15 @@ import { scrollCoverage } from '../tools/simulate-master.mjs';
 import { reviewRun, summarizeReviews } from '../tools/playtest-review.mjs';
 
 const run = { seed: 1, difficulty: 'normal', talent: 'healer', maxFloor: 40, status: 'won',
-  actions: 250, mastery: { powder: 3, edge: 3 }, solves: 2 };
-const cards = { powder: { cap: 5 }, edge: { cap: 5 } };
+  actions: 250, relics: ['powderKeg','forge','vampiricEdge','whetSoul'] };
 const room = (floor, id, actionsAfterReward = 1) => ({ floor, room: id, actionsAfterReward });
 const record = {
   portals: [11, 25], rooms: [room(11, 'plaza')], roomActions: 12, noEffect: 0,
   builds: ['ab', 'ac', 'ad', 'ae', 'af', 'ag'].map(offer => ({ options: [...offer] })),
   systems: { deduction: 2, growth: 2, shop: 2, scroll: 2, bomb: 2, combat: 2 },
-  decisionCosts: { mastery: 2, gold: 2, blood: 2, detour: 1, bossMechanics: 1 },
+  decisionCosts: { relicChoice: 2, gold: 2, blood: 2, detour: 1, bossMechanics: 1 },
   surprises: { relicOffer: 2, remains: 2, wheel: 2, ambush: 2, theme: 1 },
-  tactics: { strikes: 4, combatBombs: 2 },
+  tactics: { strikes: 4, combatBombs: 2, meleeKills: 2 },
 };
 
 function checkFindings(review) {
@@ -28,12 +27,13 @@ function checkFindings(review) {
 }
 
 test('体验评分不靠刷入口：玩家跳过一次仍可高分，重复房型给出低分证据', () => {
-  const light = reviewRun(run, record, [11, 25, 27], cards);
+  const light = reviewRun(run, record, [11, 25, 27]);
   assert.deepEqual(light.journal.skipped, [25]);
+  assert.deepEqual(light.activated, ['bombDamage','melee']);
   assert.deepEqual(light.journal.undiscovered, [27]);
   assert.ok(light.rating.fun >= 6 && light.rating.variation >= 6);
   const dense = reviewRun(run, { ...record, roomActions: 85,
-    rooms: [room(6, 'plaza'), room(12, 'swamp'), room(23, 'plaza'), room(34, 'plaza', 18)] }, [], cards);
+    rooms: [room(6, 'plaza'), room(12, 'swamp'), room(23, 'plaza'), room(34, 'plaza', 18)] }, []);
   assert.ok(dense.rating.fun < 6 && dense.rating.variation < 6);
   assert.ok(dense.findings.some(f => f.code === 'room-tail'));
   assert.equal(dense.journal.repeats, 2);
@@ -44,8 +44,8 @@ test('体验评分不靠刷入口：玩家跳过一次仍可高分，重复房�
 });
 
 test('早期停滞和无效操作可拉低体验，每一项低分都有单独的原因和建议', () => {
-  const review = reviewRun({ ...run, actions: 20, maxFloor: 4, status: 'playing', stop: 'no-progress', mastery: {} },
-    { portals: [], rooms: [], builds: [], systems: {}, decisionCosts: {}, surprises: {}, tactics: {}, roomActions: 0, noEffect: 12 }, [], cards);
+  const review = reviewRun({ ...run, actions: 20, maxFloor: 4, status: 'playing', stop: 'no-progress', relics: [] },
+    { portals: [], rooms: [], builds: [], systems: {}, decisionCosts: {}, surprises: {}, tactics: {}, roomActions: 0, noEffect: 12 }, []);
   assert.equal(Object.values(review.rating).filter(n => n < 6).length, 4);
   assert.ok(review.findings.some(f => f.code === 'progress-friction' && f.why.includes('12/20')));
   checkFindings(review);
@@ -65,6 +65,8 @@ test('模拟默认逐局输出复盘并区分主线 Boss 与副本', () => {
   assert.ok(reviews.some(r => r.journal.rooms.some(room => room.returned)));
   for (const review of reviews) {
     checkFindings(review);
+    assert.ok(review.journal.builds.every(b => b.kind === 'relicChoice' || b.kind === 'levelChoice'));
+    assert.ok(Object.keys(review.journal.floorDecisions).length > 0);
     assert.ok(review.bosses.some(b=>b.floor===10 && b.won && b.hits>0));
     assert.ok(review.bosses.every(b=>b.floor%10===0 && b.floorHpLoss>=b.hpLoss));
     assert.equal(review.bossFindings.some(b=>b.floor===10 && b.code==='one-hit'), review.bosses.some(b=>b.floor===10 && b.won && b.hits===1));

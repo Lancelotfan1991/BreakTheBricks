@@ -2,7 +2,7 @@
 // node tests/simulate.mjs [runs] [difficulty] [build] [talent]   build ∈ reason(推理流) / body(体魄流)，缺省为混合抓取；talent ∈ gladiator / brawler / treasureHunter / healer
 import {
   createRun, tapTile, strike, previewStrike, usePotion, eventBuy, altarChoose, tryDescend, closePending, useDoor,
-  forecast, maxHpOf, neighbors, canDescend, SIZE, MAX_FLOOR, shopPrice, bossNodeReady, bossFightIndex, chooseMastery, setMode, chooseRelic, chooseLevel,
+  forecast, maxHpOf, neighbors, canDescend, SIZE, MAX_FLOOR, shopPrice, bossNodeReady, bossFightIndex, setMode, chooseRelic, chooseLevel,
   levelChoiceStat, levelChoiceAmount, chooseTalent, atkOf, wallOpen, chooseTheme,
   spinWheel, boxChoose, BOX_STAGES, chooseEnding, libraryChoose, crackChoose, hutEnter, remainsSearch, REMAINS_KINDS,
   toggleFlag, flagCap, flagBonusLeft, ALTAR_FLAG_BONUS, RELIC_SURVEY_CAP, EVENT_ITEMS,
@@ -229,10 +229,6 @@ export function playRun(difficulty, seed, verbose = false, prefer = null, build 
     return evs;
   };
   while (s.status === 'playing' && guard++ < 12000) {
-    if (s.floorBuildChoices) {
-      const weights = { fieldNotes: s.player.scrolls < 2 ? 9 : 3, stipend: 4, deduction: 4, foresight: 5, edge: 7, stamina: 3, freshGuard: 4, aftercare: 8, charges: s.player.bombs < 2 ? 8 : 3, fieldChemist: s.player.antidotes < 1 ? 8 : 2, powder: 6, salvage: 9 };
-      run(chooseMastery, s.floorBuildChoices.slice().sort((a, b) => weights[b] - weights[a])[0]); continue;
-    }
     if (s.levelChoices) { run(chooseLevel, pickLevel(s)); continue; }
     if (s.relicChoices) { run(chooseRelic, pickRelic(s, build || prefer)); continue; }
     if (s.themeChoices) { run(chooseTheme, pickTheme(s)); continue; }

@@ -19,13 +19,15 @@ const { ROSTERS, ELITES, MINIS, BOSSES, SPECIAL_BOSSES, MOB_SKILLS, HEART, RACES
 const { RELICS } = ContentRelics;
 const { SHOP_KINDS, REMAINS_KINDS, EVENT_KINDS, EVENT_ITEMS, WHEEL_OUTCOMES, BOX_STAGES, BOX_BREAK_ATK, EVENT_STOCK, REMAINS_PLAYER_KEY, REMAINS_LOOT, SHOP, RELIC_PRICE, EVENT_ROLL } = ContentEvents;
 const { LOG_FROM, LOG_CHANCE, logZoneOf, LOG_PAGES, logPagesOf } = ContentLogs;
-const { LEVEL_DRAW_COUNT, LEVEL_REROLL_BASE, LEVEL_REROLL_STEP, LEVEL_STATS, LEVEL_WEIGHT, levelStat, levelChoiceStat, levelChoiceRarity, levelChoiceAmount, talentById, hasTalent, GLADIATOR_SOLO_ATK, HEALER_POTION_HEAL, HEALER_POTION_MAXHP, BRAWLER_EVERY, BRAWLER_HP, BRAWLER_DEF, BRAWLER_ATK, BRAWLER_HEAL, CHEST_FIND_CHANCE, MASTERY_CARDS, MASTERY_PATHS, MASTERY_SLOT_CAP } = ContentLevels;
+const { LEVEL_DRAW_COUNT, LEVEL_REROLL_BASE, LEVEL_REROLL_STEP, LEVEL_STATS, LEVEL_WEIGHT, levelStat, levelChoiceStat, levelChoiceRarity, levelChoiceAmount, talentById, hasTalent, GLADIATOR_SOLO_ATK, HEALER_POTION_HEAL, HEALER_POTION_MAXHP, BRAWLER_EVERY, BRAWLER_HP, BRAWLER_DEF, BRAWLER_ATK, BRAWLER_HEAL, CHEST_FIND_CHANCE, LEGACY_MASTERIES } = ContentLevels;
 import * as Core from './game/core.js';
 export * from './game/core.js';
 const { DIFFICULTIES, BAL, SHOP_PARAMS, COLS, ROWS, SIZE, RIFT_ROOMS, boardSizeOf, MAX_FLOOR, BOSS_EVERY, MINI_EVERY, SAVE_VERSION, isBossFloor, isFinalFloor, ENDING_IDS, ACTS, THEMED_ACTS, THEMES, actOf, zoneDepth, themeAt, themePairFor, START_FLAGS, SHOP_ELIXIR_HP, BOMB_DAMAGE, SHIELD_CAP, SHIELD_POTION_GAIN, RELIC_SHIELD_LANTERN, RELIC_SHIELD_CORE_BONUS, SANITY_MAX, SANITY_START, SANITY_DESPAIR, SANITY_DESPAIR_ATK_PENALTY, SANITY_DESPAIR_DEF_PENALTY, SANITY_BREAKDOWN_ATK_PENALTY, SANITY_BREAKDOWN_DEF_PENALTY, maxHpOf, sanityStateAt, BURN_TURNS, BURN_DMG, POISON_TURNS, DEFBREAK_TURNS, FOCUS_TURNS, SOLVE_DEF_CUT, SOLVE_FLAG_GOLD, SOLVE_PERFECT_XP, RELIC_SIEGE_CAP, RELIC_MORALE_CAP, RELIC_MIND_XP, RELIC_MIND_DEF, RELIC_SURVEY_CAP, RELIC_VIGOR_STEP, RELIC_VIGOR_CAP, RELIC_RECOIL, STRATA_DEF, STRATA_HP, STRATA_STEP, STRATA_CAP, GROWTH_LIMITS, RELIC_RUN_REROLLS, HUNTER_RELICS_PER_ACT, HAZARD_TICK, WALL_MIN_FLOOR, WALL_MIN, WALL_MAX, RULES, FIRE_BASE, FIRE_F, FIRE_CAP, INFERNO_FIRE_PATCHES, TOTEM_MAGIC_CHARGES, TOTEM_MAGIC_BASE, TOTEM_MAGIC_F, TOTEM_DEATH_ATK_STEP, TOTEM_DEATH_DEF_STEP, SUMMON_TOTEM_CHARGES, TOTEM_CYCLE, GRAVE_REVIVE_PCT, DOOR_BACK, shopDepthMult } = Core;
 import * as M_rng from './game/rng.js';
 export * from './game/rng.js';
 const { rand, ri, pick, shuffle, hash32, doorFloorFor, wheelFloorFor, sacrificeFloorFor, libraryFloorFor, crackChanceFor, hutFloorFor, grantLogPage } = M_rng;
+import { buildSpiral, isReachableTile, isSpiralFrontier, spiralFrontierNeighbors, spiralStage, spiralTileState } from './game/spiral.js';
+export { isReachableTile, spiralTileState } from './game/spiral.js';
 import * as M_geometry from './game/geometry.js';
 export * from './game/geometry.js';
 const { idx, xy, neighbors, isThreat, isMobKind, hiddenThreatCount, recalc } = M_geometry;
@@ -155,7 +157,7 @@ export const LEGENDARY_DRAW_CHANCE = RELIC_RARITY.legendary.weight / 100;
 export const relicBellRemaining = (s: GameState) => Math.max(0, RELIC_BELL_CAP - s.growth.bellFloors.length);
 const bellFloorRoll = (s: GameState, floor: number) => hash32(s.seed, 0x73bf + floor) / 0x100000000;
 export const RELIC_GREEDY_KILL_GOLD = 1.5; // 贪婪之心：击杀金币倍率
-export const RELIC_KILL_POTION_CHANCE = 0.10; // 猎手水囊：击杀掉药水的概率
+export const RELIC_KILL_POTION_CHANCE = 0.05; // 猎手水囊：击杀掉药水的概率
 export const RELIC_POTION_FLAT = 3;     // 浓炼药液：每瓶药水额外回复
 
 // ---------- 升级奖励 ----------
@@ -599,12 +601,12 @@ export function createRun(difficulty: string = 'normal', seed: number = Date.now
     pendingCrack: -1,
     floor: 1,
     rift: null, riftSeen: [], riftUsedFloors: [], exchangeUsedFloors: [],
-    floorBuildAt: 0, floorBuildChoices: null, mastery: {}, floorBombRebate: 0,
+    floorBombRebate: 0,
     tradedRelics: [], relicGrants: {},
     growth: { frontier: 1, bloodFloors: [], bloodFocus: false, bellFloors: [], hunterChests: [], strataSteps: 0, healerHp: 0, rerolls: 0 },
     tiles: [],
     generated: false,
-    player: { hp: d.hp, maxHp: d.hp, atk: 2, def: 0, lv: 1, xp: 0, xpNext: 6, gold: d.gold, potions: 2, bombs: 1, scrolls: 1, antidotes: 0, magicPotions: 0, shield: 0, sanity: SANITY_START, burn: null, poison: null, defBreak: null, focus: 0, defPenalty: 0, takeMul: 1, takeFlat: 0, eliteAtkBonus: 0, ambushMul: 1, freeKill: false, thorns: 0, atkBonus: 0, goldBonus: 0, wardBonus: 0, killHeal: 0 },
+    player: { hp: d.hp, maxHp: d.hp, atk: 2, def: 0, lv: 1, xp: 0, xpNext: 6, gold: d.gold, potions: d.potions, bombs: 1, scrolls: 1, antidotes: 0, magicPotions: 0, shield: 0, sanity: SANITY_START, burn: null, poison: null, defBreak: null, focus: 0, defPenalty: 0, takeMul: 1, takeFlat: 0, eliteAtkBonus: 0, ambushMul: 1, freeKill: false, thorns: 0, atkBonus: 0, goldBonus: 0, wardBonus: 0, killHeal: 0 },
     talent: null,
     talentPending: true,
     bought: {},
@@ -681,7 +683,6 @@ export function chooseTalent(s: GameState, id: string) {
   say(s, 'log.talent.pick', { name: ref('talent.' + id + '.name') }, 'magic');
   ev(out, 'talentPick', { id });
   brewPotion(s, out);
-  offerFloorBuild(s, out);
   return out;
 }
 
@@ -830,7 +831,7 @@ function planFloor(s: GameState, f: number, d: Difficulty) {
   // 宝箱只装「值得开」的东西（永久属性 / 大额金币 / 小概率遗物），数量减半。
   const chests = planChestCount(extraChests);
   // 消耗品直接摆在地板上：药水 / 炸弹 / 卷轴，翻开后点一下就能拿
-  const drops = Math.max(2, Math.round((1.8 + f * 0.1) * d.loot));
+  const drops = Math.max(1, Math.min(4, Math.round((1.8 + f * .028) * d.loot)));
   // 火只铺在灼热地狱的普通层；图腾按区内的固定轮换出现，Boss 层三座齐上；
   // 墓园是整层被动，Boss 与精英同样会复活一次。
   const firePatches = !boss && theme === 'inferno' ? INFERNO_FIRE_PATCHES[zd - 1] : 0;
@@ -859,12 +860,14 @@ function planFloor(s: GameState, f: number, d: Difficulty) {
   };
 }
 
+const SWAMP_ROSTER = ROSTERS.totem.filter(m => m.id === 'mudPuppet' || m.id === 'totemSpider');
+
 function makeMob(s: GameState, f: number, d: Difficulty, type: string): Mob {
   // 只读深度、难度、区域与怪种：世界规则不因玩家面板变化，打不过就是打不过。
-  const region = (themeAt(s, f) || 'base') as Region;
-  const roster = ROSTERS[region];
+  const region = (!s.rift && f > 10 ? themeAt(s, f) || 'base' : 'base') as Region;
+  const roster = s.rift?.room === 'swamp' ? SWAMP_ROSTER : ROSTERS[region];
   const zd = zoneDepth(f);
-  const pool = roster.filter((b) => zd >= (b.min ?? 1) && zd <= (b.max ?? 10));
+  const pool = s.rift?.room === 'swamp' ? roster : roster.filter(b => zd >= (b.min ?? 1) && zd <= (b.max ?? 10));
   const b = type === 'elite' ? ELITES[region]
     : type === 'mini' ? MINIS[region]
       : type === 'boss' ? BOSSES[region]
@@ -897,18 +900,17 @@ function makeMob(s: GameState, f: number, d: Difficulty, type: string): Mob {
   }
   const bossPower = P / DIFFICULTIES.normal.power;
   if (type === 'boss') {
-    hp = Math.round([24, 62, 108][tier - 1] * bossPower);
-    atk = Math.round([5, 14, 24][tier - 1] * bossPower);
+    hp = Math.round([24, 54, 108][tier - 1] * bossPower);
+    atk = Math.round([5, 12, 24][tier - 1] * bossPower);
     def = tier === 1 ? 2 : 4;
     xp = 10; gold = 20 * tier;
   }
   if (type === 'boss' && SPECIAL_BOSSES[f]) {
     const sp = SPECIAL_BOSSES[f];
-    const skill = MOB_SKILLS[sp.id];
     const hp = Math.round(sp.hp * bossPower);
     return { id: sp.id, icon: sp.icon, race: sp.race, hp, maxHp: hp, atk: Math.round(sp.atk * bossPower), def: sp.def,
       armorPierce: f === 40 ? .25 : .20, xp: sp.xp ?? 12, gold: sp.gold ?? 80,
-      burn: skill?.burn ?? 0, poison: skill?.poison ?? 0, elite: false, boss: true, mini: false };
+      burn: 0, poison: 0, elite: false, boss: true, mini: false };
   }
   if (type === 'boss' && isFinalFloor(f)) {
     const st = HEART.shell;
@@ -920,7 +922,7 @@ function makeMob(s: GameState, f: number, d: Difficulty, type: string): Mob {
     };
   }
   const sk = MOB_SKILLS[b.id] || {};
-  return { id: b.id, icon: b.icon, race: b.race, hp, maxHp: hp, atk, def, xp, gold, burn: sk.burn || 0, poison: sk.poison || 0, ...(type === 'boss' && f >= 20 ? { armorPierce: .2 } : {}), elite: type === 'elite', boss: type === 'boss', mini: type === 'mini' };
+  return { id: b.id, icon: b.icon, race: b.race, hp, maxHp: hp, atk, def, xp, gold, burn: region === 'inferno' ? sk.burn ?? 0 : 0, poison: s.rift?.room === 'swamp' ? sk.poison ?? 0 : 0, ...(type === 'boss' && f >= 20 ? { armorPierce: .2 } : {}), elite: type === 'elite', boss: type === 'boss', mini: type === 'mini' };
 }
 
 export function ensureBoard(s: GameState, safeIndex: number): void {
@@ -1072,9 +1074,11 @@ export function ensureBoard(s: GameState, safeIndex: number): void {
     tile.kind = 'chest'; tile.chest = { type: 'bellRelic' };
   }
   if (p.chests > 0) s.growth.bellFloors.push(f);
-    // 地板补给以药水为主：每层至少一瓶，其余按权重刷
+  // 只有补给层保底一瓶；任何主线层最多一瓶，普通层出药与深度脱钩。
+  const medicineChance = s.difficulty === 'easy' ? .56 : .50;
+  const medicine = f === 1 || isBossFloor(f) && !isFinalFloor(f) || rand(s) < medicineChance;
   for (let k = 0; k < p.drops; k++) {
-    s.tiles[take()].kind = k === 0 ? 'potion' : pick(s, ['potion', 'potion', 'bomb', 'scroll']);
+    s.tiles[take()].kind = k === 0 && medicine ? 'potion' : pick(s, ['bomb', 'scroll']);
   }
   // 墓园：整层怪物都带一管半血复活，Boss 与精英也不例外。
   if (p.revive) {
@@ -1131,6 +1135,61 @@ function takeBossImpact(s: GameState, raw: number, t: Tile, out: GameEvent[]) {
   if (raw > absorb) hurt(s, raw - absorb, out, 'mob', t.i, t.mob?.id);
 }
 
+export function bossPressure(s: GameState, m: Mob) {
+  if (s.rift || !m.boss || m.finalBoss || m.hp <= 0) return null;
+  const stage = Number(m.pressureHandled ?? 0);
+  const offset = s.difficulty === 'hard' ? 2 : s.difficulty === 'easy' ? -2 : 0;
+  if (s.floor === 10 && !stage && m.hp < m.maxHp) return { kind: 'breath', raw: 5 + offset, stage: 1 } as const;
+  if (s.floor === 20 && !stage && m.hp <= halfHealth(m)) {
+    const live = activeNode(s, 'furnace') || s.tiles.some(t => t.kind === 'totemDeath' && !t.used);
+    return { kind: 'surge', raw: (live ? 10 : 3) + offset, stage: 1 } as const;
+  }
+  if (s.floor === 30 && !stage && !bossMidNode(s) && m.hp <= halfHealth(m)) return { kind: 'rupture', raw: 9 + offset, stage: 1 } as const;
+  if (s.floor === 40 && stage < 2 && !activeNode(s, 'outerSeal')) {
+    if (!stage && m.hp < m.maxHp && m.hp > halfHealth(m)) return { kind: 'verdict', raw: 6 + offset, stage: 1 } as const;
+    if (!bossMidNode(s) && m.hp <= halfHealth(m)) return { kind: 'verdict', raw: 9 + offset, stage: 2 } as const;
+  }
+  return null;
+}
+
+function resolveBossPressure(s: GameState, t: Tile, out: GameEvent[], bomb: boolean) {
+  const m = t.mob!;
+  const intent = bossPressure(s, m);
+  if (!intent) return;
+  m.pressureHandled = intent.stage;
+  const interrupt = bomb && (intent.kind === 'breath' || intent.kind === 'rupture');
+  if (!interrupt) takeBossImpact(s, intent.raw, t, out);
+  say(s, interrupt ? 'log.boss.pressure.interrupt' : 'log.boss.pressure.hit', { n: intent.raw }, 'warn');
+  ev(out, 'bossPressure', { kind: intent.kind, answer: interrupt ? 'bomb' : 'endure' });
+}
+
+export function answerBossPressure(s: GameState, i: number, reserve: 'shield' | 'potion' = 'shield') {
+  const out: GameEvent[] = [];
+  if (bossFightIndex(s) !== i || i < 0) return out;
+  const t = s.tiles[i];
+  const m = t.mob!;
+  const intent = bossPressure(s, m);
+  if (!intent || !['breath', 'surge', 'verdict'].includes(intent.kind)) return out;
+  if (intent.kind === 'surge' && s.player.scrolls < 1) return out;
+  if (intent.kind === 'verdict') {
+    if (reserve === 'potion') {
+      if (!s.player.potions) return out;
+      s.player.potions--; // 用药瓶引开机关：不回复、不触发喝药成长。
+    } else {
+      if (s.player.shield < 3) return out;
+      s.player.shield -= 3;
+    }
+  }
+  if (intent.kind === 'surge') s.player.scrolls--;
+  m.pressureHandled = intent.stage;
+  s.stats.turns++;
+  tickStatuses(s, out);
+  if (intent.kind === 'breath' && s.status === 'playing') takeBossImpact(s, 2, t, out);
+  if (s.status === 'playing') say(s, 'log.boss.pressure.answer', 'good');
+  ev(out, 'bossPressure', { kind: intent.kind, answer: intent.kind === 'surge' ? 'scroll' : intent.kind === 'verdict' ? reserve : 'brace' });
+  return out;
+}
+
 function bossBombImpact(s: GameState, m: Mob) {
   const p = s.player;
   return Math.max(1, Math.round(incoming(p, m) * p.takeMul * .5) - p.takeFlat);
@@ -1139,8 +1198,10 @@ function bossBombImpact(s: GameState, m: Mob) {
 export function bossBombRecoil(s: GameState, m: Mob) {
   const cap = arenaDamageCap(s, m);
   if (!m.boss || m.finalBoss || s.rift || !cap) return 0;
-  if (Math.min(bombDamage(s, m), cap) >= m.hp) return 0;
-  return Math.max(0, bossBombImpact(s, m) - Math.max(0, s.player.shield || 0));
+  const intent = bossPressure(s, m);
+  const pressure = intent && (intent.kind === 'surge' || intent.kind === 'verdict') ? intent.raw : 0;
+  const retaliation = Math.min(bombDamage(s, m), cap) >= m.hp ? 0 : bossBombImpact(s, m);
+  return Math.max(0, pressure + retaliation - Math.max(0, s.player.shield || 0));
 }
 
 function clearBossNode(s: GameState, t: Tile, out: GameEvent[], bomb: boolean) {
@@ -1281,6 +1342,7 @@ export function specialEventFloors(seed: number, kind: 'rift' | 'exchange'): num
 
 export const riftName = (room: RiftRoom) => tr('rift.room.' + room);
 export function riftExitReady(s: GameState) {
+  if (s.rift?.room === 'spiral') return s.tiles.some(t => t.kind === 'riftExit' && t.revealed);
   return !!s.rift && (s.rift.room !== 'swamp' && s.rift.room !== 'plaza' || s.bossDown);
 }
 
@@ -1300,8 +1362,10 @@ export function enterRift(s: GameState, i: number): GameEvent[] {
   const room = pick(s, unseen.length ? unseen : RIFT_ROOMS.slice());
   s.riftSeen = [...new Set([...(unseen.length ? s.riftSeen ?? [] : []), room])];
   s.rift = { room, home, ...(room === 'cinder' ? { timeLeft: 7 + hash32(s.seed, 0x72af + s.floor) % 3 } : {}) };
+  if (room === 'spiral') s.rift.spiralLayout = 'vortex';
   resetBoard(s);
   s.plan = undefined;
+  if (room === 'spiral') generateRiftBoard(s, 0);
   if (hasRelic(s, 'riftPass')) gainShield(s, 3, out);
   say(s, 'log.rift.enter', { room: ref('rift.room.' + room) }, 'magic');
   return ev(out, 'riftTravel', { room });
@@ -1340,6 +1404,13 @@ function makeRiftMob(s: GameState, id: 'swampCrawler' | 'kingdomGuard' | 'mimic'
 
 function generateRiftBoard(s: GameState, first: number) {
   const room = s.rift!.room;
+  if (room === 'spiral') {
+    for (const tile of buildSpiral(s)) tile.mob = makeMob(s, s.floor, DIFFICULTIES[s.difficulty], 'monster');
+    if (!isSpiralFrontier(s)) s.rift!.fogStage = 0;
+    recalc(s);
+    s.generated = true;
+    return;
+  }
   const safe = new Set([first, ...around(s, first)]);
   const pool = shuffle(s, s.tiles.map(t => t.i).filter(i => !safe.has(i)));
   function place(kind: string, revealed = false) {
@@ -1420,8 +1491,8 @@ export function flagCap(s: GameState) {
 // 这时还让玩家自己踩陷阱，是在惩罚一次成功的推理。
 // 石墙是明面上的结构、永远不是威胁，不提它不构成信息缺口，不该拖住识破。
 export function boardSolved(s: GameState) {
-  return s.generated && s.tiles.every((t) => t.revealed || isThreat(t) || t.kind === 'wall'
-    || t.kind === 'wheel' || t.kind === 'sacrifice');
+  return s.generated && s.tiles.every((t) => t.kind === 'void' || isReachableTile(s, t.i) && (t.revealed || isThreat(t) || t.kind === 'wall'
+    || t.kind === 'wheel' || t.kind === 'sacrifice'));
 }
 
 // 石墙的解锁只看非墙邻居：墙簇内部若全是墙，也视为已满足条件，
@@ -1625,41 +1696,6 @@ export function relicPrice(s: GameState, rarity: RelicRarity) {
 // 角斗士：每次永久获得攻击力都额外 +1；失去攻击力（如静默誓约）不返还。
 // 所有「加攻」都必须走这里，否则天赋会时灵时不灵。
 export const masteryRank = (s: GameState, id: string): number => s.mastery?.[id] ?? 0;
-export const masterySlotsUsed = (s: GameState) => Object.entries(MASTERY_CARDS).filter(([id, card]) => card.cap && masteryRank(s, id) > 0).length;
-
-function masteryAvailable(s: GameState, id: string, cap: number) {
-  const rank = masteryRank(s, id);
-  if (id === 'stamina') return rank < GROWTH_LIMITS.stamina;
-  return !cap || (rank < cap && (rank > 0 || masterySlotsUsed(s) < MASTERY_SLOT_CAP));
-}
-
-function offerFloorBuild(s: GameState, out: GameEvent[]) {
-  if (s.rift || s.floor <= (s.floorBuildAt ?? 0)) return;
-  s.floorBuildAt = s.floor;
-  const entries = Object.entries(MASTERY_CARDS);
-  s.floorBuildChoices = MASTERY_PATHS.map(path => pick(s, entries.filter(([id, card]) =>
-    card.path === path && masteryAvailable(s, id, card.cap)))[0]);
-  ev(out, 'masteryOffer', { choices: s.floorBuildChoices.slice() });
-}
-
-export function chooseMastery(s: GameState, id: string): GameEvent[] {
-  const out: GameEvent[] = [];
-  if (s.status !== 'playing' || !s.floorBuildChoices?.includes(id) || !Object.hasOwn(MASTERY_CARDS, id)) return out;
-  const card = MASTERY_CARDS[id as keyof typeof MASTERY_CARDS];
-  const rank = masteryRank(s, id);
-  if (!masteryAvailable(s, id, card.cap)) return out;
-  s.floorBuildChoices = null;
-  (s.mastery ??= {})[id] = rank + 1;
-  if (id === 'fieldNotes') s.player.scrolls++;
-  if (id === 'charges') s.player.bombs++;
-  if (id === 'fieldChemist') s.player.antidotes++;
-  if (id === 'stipend') addGold(s, 6 + Math.floor(s.floor / 8), out);
-  if (id === 'freshGuard') gainShield(s, 2, out);
-  if (id === 'edge') addAtk(s, 1);
-  if (id === 'stamina') { s.player.maxHp += 1; heal(s, 1, out); syncRelicMods(s); }
-  say(s, 'log.mastery.choose', { name: ref('mastery.' + id + '.name') }, 'good');
-  return ev(out, 'masteryChosen', { id, rank: rank + 1 });
-}
 
 function addAtk(s: GameState, n: number) {
   if (!n) return 0;
@@ -2035,9 +2071,11 @@ function pickPotion(s: GameState, i: number, out: GameEvent[]) {
 
 function openTile(s: GameState, i: number, out: GameEvent[], opts: OpenOpts = {}) {
   const t = s.tiles[i];
-  if (t.revealed) return;
+  if (t.revealed || !isReachableTile(s, i)) return;
   // 石墙只能等相邻非墙格全部翻开后手动拆，或者被炸弹强制轰开
   if (t.kind === 'wall' && !opts.force && !wallOpen(s, i)) return;
+  if (isSpiralFrontier(s) && !out.some(e => e.type === 'fogLift') &&
+      spiralFrontierNeighbors(s, i).some(j => spiralTileState(s, j) === 'fog')) ev(out, 'fogLift', { i });
   const wasFire = t.fire;
   if (wasFire) t.fire = false;
   t.revealed = true;
@@ -2189,13 +2227,28 @@ function openTile(s: GameState, i: number, out: GameEvent[], opts: OpenOpts = {}
   if (!opts.noFlood && hiddenThreatCount(s, i) === 0) flood(s, i, out, opts);
 }
 
-function flood(s: GameState, start: number, out: GameEvent[], opts: { force?: boolean; silent?: boolean; safe?: boolean; noFlood?: boolean }) {
+function flood(s: GameState, start: number, out: GameEvent[], opts: OpenOpts) {
+  if (isSpiralFrontier(s)) {
+    // 雾边的 0 仍可带开一小片，但单次落子只额外揭开四砖，不会沿走廊跑完一段。
+    const queue = [start];
+    let remaining = 4;
+    for (let k = 0; k < queue.length && remaining; k++) {
+      for (const j of spiralFrontierNeighbors(s, queue[k])) {
+        const t = s.tiles[j];
+        if (t.revealed || t.flagged || isThreat(t) || !isReachableTile(s, j)) continue;
+        openTile(s, j, out, { ...opts, silent: true, noFlood: true });
+        if (s.status !== 'playing' || --remaining === 0) return;
+        if (t.kind === 'empty' && hiddenThreatCount(s, j) === 0) queue.push(j);
+      }
+    }
+    return;
+  }
   const stack = [start];
   while (stack.length) {
     const cur = stack.pop()!;
     for (const j of around(s, cur)) {
       const t = s.tiles[j];
-      if (t.revealed || t.flagged) continue;
+      if (t.revealed || t.flagged || !isReachableTile(s, j)) continue;
       if (isThreat(t) || t.kind === 'wall') continue;
       openTile(s, j, out, { ...opts, silent: true });
       if (s.status !== 'playing') return;
@@ -2229,12 +2282,21 @@ export function setMode(s: GameState, mode: Mode) {
   return out;
 }
 
+function denySpiralTile(s: GameState, i: number, out: GameEvent[]) {
+  const view = spiralTileState(s, i);
+  if (view === 'fog') {
+    say(s, 'log.rift.fogBlocked', 'warn');
+    ev(out, 'fogBlocked', { i });
+  }
+  return view === 'fog' || view === 'void';
+}
+
 export function toggleFlag(s: GameState, i: number) {
   if (bossFightIndex(s) >= 0) return [];
   const out: GameEvent[] = [];
   if (s.status !== 'playing') return out;
   const t = s.tiles[i];
-  if (t.revealed) return out;
+  if (t.revealed || denySpiralTile(s, i, out)) return out;
   // 石墙不是威胁，插旗只会浪费预算，直接拒绝并说明原因
   if (t.kind === 'wall') {
     say(s, 'log.wall.flag', 'warn');
@@ -2279,6 +2341,7 @@ function tapInner(s: GameState, i: number) {
     return { out: ev(out, 'deny'), spent: false };
   }
 
+  if (denySpiralTile(s, i, out)) return free;
   if (s.mode === 'flag') return { out: toggleFlag(s, i), spent: false };
 
   if (s.mode === 'bomb') {
@@ -2349,6 +2412,8 @@ function tapInner(s: GameState, i: number) {
       say(s, 'log.bomb.wound', { mob: ref('mob.' + m.id + '.name'), dmg: applied, hp: m.hp }, 'bad');
       return { out, spent: true };
     }
+    resolveBossPressure(s, t, out, true);
+    if (s.status !== 'playing') return { out, spent: true };
     const before = t.mob!.hp;
     t.mob!.hp = Math.max(0, before - dmg);
     ev(out, 'mobHurt', { i, amount: Math.min(dmg, before) });
@@ -2381,7 +2446,7 @@ function tapInner(s: GameState, i: number) {
   if (s.mode === 'scroll') {
     // 先把棋盘生成了再判断：卷轴也可能是这一局的第一步
     ensureBoard(s, i);
-    const area = [i, ...around(s, i)];
+    const area = [i, ...around(s, i)].filter(j => isReachableTile(s, j));
     // 3×3 内一格暗格都没有时，这一卷轴什么也不会翻开——按「无效点击免费」的原则拒掉，
     // 否则玩家点到自己已经翻烂的区域会白白丢掉一枚卷轴。
     if (!area.some((j) => !s.tiles[j].revealed)) { say(s, 'log.scroll.empty', 'warn'); return free; }
@@ -2514,6 +2579,13 @@ function tapInner(s: GameState, i: number) {
 }
 
 function finish(s: GameState, out: GameEvent[]) {
+  if (s.rift?.room === 'spiral' && !isSpiralFrontier(s) && s.status === 'playing') {
+    const stage = spiralStage(s);
+    if (stage > (s.rift.fogStage ?? 0)) {
+      s.rift.fogStage = stage;
+      ev(out, 'fogLift', { stage });
+    }
+  }
   if (s.status === 'playing' && !s.solved && boardSolved(s)) revealSolved(s, out);
   recalc(s);
   return out;
@@ -2523,11 +2595,12 @@ export function chord(s: GameState, i: number) {
   if (bossFightIndex(s) >= 0) return [];
   const out: GameEvent[] = [];
   const t = s.tiles[i];
-  if (!t?.revealed || s.status !== 'playing') return out;
-  const nb = around(s, i);
+  if (!t?.revealed || s.status !== 'playing' || !isReachableTile(s, i)) return out;
+  const nb = around(s, i).filter(j => isReachableTile(s, j));
   const flagged = nb.filter((j) => s.tiles[j].flagged).length;
   const hidden = nb.filter((j) => !s.tiles[j].revealed && !s.tiles[j].flagged);
   if (!hidden.length) return out;
+  const noFlood = isSpiralFrontier(s);
   if (flagged !== t.n) {
     say(s, 'log.chord.mismatch', { n: t.n, flagged }, 'warn');
     ev(out, 'chordHint', { i, need: t.n, flagged });
@@ -2542,7 +2615,7 @@ export function chord(s: GameState, i: number) {
       openTile(s, j, out);
       break;
     }
-    openTile(s, j, out, { silent: true });
+    openTile(s, j, out, { silent: true, noFlood });
   }
   return finish(s, out);
 }
@@ -2550,7 +2623,7 @@ export function chord(s: GameState, i: number) {
 // 冲击波遗物：炸开一处后，连带掀掉四周还没触发的陷坑。
 function sweepTraps(s: GameState, i: number, out: GameEvent[]) {
   let swept = 0;
-  for (const j of around(s, i)) {
+  for (const j of around(s, i).filter(j => isReachableTile(s, j))) {
     const nt = s.tiles[j];
     if (nt.kind !== 'trap' || nt.used) continue;
     if (nt.flagged) { nt.flagged = false; s.flags--; }
@@ -2688,7 +2761,12 @@ function afterKill(s: GameState, t: Tile, out: GameEvent[]) {
 
 // 还活着就推进阶段招式，炸弹能躲开近战反击，但不能冻结首领的回合。
 export function corePulseReady(m: Mob) {
-  return m.phaseId === 'core' && (m.doomCharge ?? 0) > 0 && !m.corePulseUsed;
+  return m.phaseId === 'core' && ((m.doomCharge ?? 0) > 0 && !m.corePulseUsed || (m.doomCharge ?? 0) >= 3 && !m.coreSecondPulseUsed);
+}
+
+function spendCorePulse(m: Mob) {
+  if (!m.corePulseUsed) m.corePulseUsed = true;
+  else m.coreSecondPulseUsed = true;
 }
 
 export function corePulsePower(s: GameState) {
@@ -2697,7 +2775,7 @@ export function corePulsePower(s: GameState) {
 
 function resolveCorePulse(s: GameState, t: Tile, out: GameEvent[]) {
   if (s.status !== 'playing' || !corePulseReady(t.mob!)) return;
-  t.mob!.corePulseUsed = true;
+  spendCorePulse(t.mob!);
   say(s, 'log.heart.pulse', { n: corePulsePower(s) }, 'bad');
   takeBossImpact(s, corePulsePower(s), t, out);
   ev(out, 'bossPulse', { i: t.i });
@@ -2709,7 +2787,7 @@ export function dampenCorePulse(s: GameState) {
   if (!t?.mob || !corePulseReady(t.mob) || !s.player.scrolls) return out;
   s.player.scrolls--;
   s.stats.turns++;
-  t.mob.corePulseUsed = true;
+  spendCorePulse(t.mob);
   tickStatuses(s, out);
   if (s.status === 'playing') {
     say(s, 'log.heart.pulseDamped', 'magic');
@@ -2790,16 +2868,20 @@ function projectCombatStart(s: GameState): GameState {
   return projected;
 }
 
-export function previewStrike(s: GameState, i: number) {
+export const SHELL_CHIP_DAMAGE = 12;
+
+export function previewStrike(s: GameState, i: number, chipShell = false) {
   const m = s.tiles[i].mob!;
   const next = projectCombatStart(s);
   if (next.status === 'playing' && corePulseReady(m)) takeBossImpact(next, corePulsePower(s), s.tiles[i], []);
+  const intent = bossPressure(s, m);
+  if (intent && next.status === 'playing' && arenaDamageCap(s, m) !== 0) takeBossImpact(next, intent.raw, s.tiles[i], []);
   const statusLethal = next.status === 'dead';
   const statusDamage = s.player.hp - next.player.hp;
   const statusAbsorb = s.player.shield - next.player.shield;
   const cap = arenaDamageCap(s, m);
   const warded = cap === 0;
-  const f = forecastOnce(next.player, m, atkOf(next), cap);
+  const f = forecastOnce(next.player, m, atkOf(next), chipShell && m.phaseId === 'shell' ? SHELL_CHIP_DAMAGE : cap);
   if (statusLethal || warded) Object.assign(f, {
     deal: 0, take: 0, absorb: 0, reflect: 0, thorns: 0, counters: 0,
     kill: false, revive: false, thornsKill: false, lethal: statusLethal && !warded, doomLethal: false,
@@ -2821,14 +2903,20 @@ export function strike(s: GameState, i: number) {
   return out;
 }
 
-function strikeInner(s: GameState, i: number) {
+export function chipHeartShell(s: GameState, i: number) {
+  const t = s.tiles[i];
+  if (!t?.revealed || !t.mob?.finalBoss || t.mob.phaseId !== 'shell' || previewStrike(s, i, true).lethal) return [];
+  return strikeInner(s, i, true);
+}
+
+function strikeInner(s: GameState, i: number, chipShell = false) {
   const out: GameEvent[] = [];
   const locked = bossFightIndex(s);
   if (s.status !== 'playing' || (locked >= 0 && locked !== i)) return out;
   const t = s.tiles[i];
   if (!t || !t.mob || t.mob!.hp <= 0) return out;
   const p = s.player, m = t.mob!;
-  const f = previewStrike(s, i);
+  const f = previewStrike(s, i, chipShell);
   if (f.warded) return denyWard(s, out, i);
   if (f.blocked) { say(s, 'log.attack.lethal', 'bad'); ev(out, 'blocked', { i }); return out; }
   engageBoss(s, t, out);
@@ -2840,6 +2928,8 @@ function strikeInner(s: GameState, i: number) {
     resolveCorePulse(s, t, out);
     return s.status === 'playing' ? strikeHeart(s, i, out, f) : out;
   }
+  resolveBossPressure(s, t, out, false);
+  if (s.status !== 'playing') return out;
   ev(out, 'combat', { i, rounds: 1, take: f.take, deal: f.deal, revive: f.reviveHp });
 
   const before = m.hp;
@@ -3306,7 +3396,7 @@ export function tryDescend(s: GameState) {
       say(s, 'log.bannerlord', { n: correct, hp: h }, 'good');
     }
   }
-  if (hasRelic(s, 'alchemist') && s.floor % 2 === 0) { s.player.potions++; say(s, 'log.alchemist', 'good'); ev(out, 'item', { item: 'potion' }); }
+  if (s.floor + 1 > s.growth.frontier && (s.floor + 1) % 6 === 0 && hasRelic(s, 'alchemist')) { s.player.potions++; say(s, 'log.alchemist', 'good'); ev(out, 'item', { item: 'potion' }); }
   const deeper = next > s.growth.frontier;
   s.growth.frontier = Math.max(s.growth.frontier, next);
   if (deeper && next % 2 === 0 && hasRelic(s, 'bombBag')) { s.player.bombs++; say(s, 'log.bombBag', 'good'); ev(out, 'item', { item: 'bomb' }); }
@@ -3336,8 +3426,7 @@ export function tryDescend(s: GameState) {
   }
   say(s, 'log.descend', { n: s.floor, name: ref('chapter.' + actOf(s.floor)), gold: bonus }, 'magic');
   ev(out, 'descend', { floor: s.floor });
-  if (deeper && s.floor % 2 === 0) brewPotion(s, out);
-  offerFloorBuild(s, out);
+  if (deeper && s.floor % 4 === 0) brewPotion(s, out);
   return out;
 }
 
@@ -3644,6 +3733,7 @@ export function deserialize(text: string) {
     }
     const dims = boardSizeOf(s);
     if (s.tiles.length !== dims.cols * dims.rows) return null;
+    if (s.rift?.room === 'spiral' && !isSpiralFrontier(s)) s.rift.fogStage = spiralStage(s);
     if (!DIFFICULTIES[s.difficulty] || !s.player) return null;
     const growth = s.growth;
     const n = (value: unknown, cap: number, fallback = 0) => typeof value === 'number' && Number.isFinite(value)
@@ -3686,11 +3776,14 @@ export function deserialize(text: string) {
       s[key] = Array.isArray(s[key]) ? [...new Set(s[key].filter((f: number) => Number.isInteger(f) && f >= 1 && f <= MAX_FLOOR))] : [];
     }
     s.riftSeen = Array.isArray(s.riftSeen) ? [...new Set(s.riftSeen.filter((id: string) => RIFT_ROOMS.includes(id as typeof RIFT_ROOMS[number])))] : [];
-    s.floorBuildAt = Number.isFinite(s.floorBuildAt) ? Math.max(0, Math.min(MAX_FLOOR, Math.floor(s.floorBuildAt))) : s.talentPending ? 0 : s.floor;
+    // 旧版未选的楼层奖励没有兑现，首次载入时丢弃。已加到面板或背包的收益不追回。
+    delete s.floorBuildAt;
+    delete s.floorBuildChoices;
     const mastery = s.mastery;
-    s.mastery = Object.fromEntries(Object.entries(MASTERY_CARDS).map(([id, card]) => [id, Math.min(card.cap || MAX_FLOOR, Math.max(0, Math.floor(Number(mastery?.[id]) || 0)))]));
-    s.floorBuildChoices = Array.isArray(s.floorBuildChoices) ? s.floorBuildChoices.filter((id: string) => Object.hasOwn(MASTERY_CARDS, id) && masteryAvailable(s, id, MASTERY_CARDS[id as keyof typeof MASTERY_CARDS].cap)) : null;
-    if (!s.floorBuildChoices?.length) s.floorBuildChoices = null;
+    s.mastery = Object.fromEntries(Object.entries(LEGACY_MASTERIES).flatMap(([id, card]) => {
+      const rank = Number(mastery?.[id]);
+      return Number.isFinite(rank) && rank >= 1 ? [[id, Math.min(card.cap, Math.floor(rank))]] : [];
+    }));
     s.floorBombRebate = Math.max(0, Math.min(2, Math.floor(Number(s.floorBombRebate) || 0)));
     s.tradedRelics = Array.isArray(s.tradedRelics) ? [...new Set(s.tradedRelics.filter((id: string) => relicById(id)))] : [];
     s.relicGrants = Object.fromEntries(Object.entries(s.relicGrants ?? {}).filter(([id, d]) => relicById(id) && d && ['atk', 'def', 'hp', 'flags'].every(k => Number.isFinite((d as Record<string, unknown>)[k]))));
@@ -3821,6 +3914,8 @@ export function deserialize(text: string) {
 }
 
 export function tileLabel(t: Tile, s?: GameState) {
+  const view = s && spiralTileState(s, t.i);
+  if (view === 'fog' || view === 'void') return tr('tile.' + view);
   if (t.kind === 'bossNode') return tr('tile.bossNode.' + t.bossNode);
   if (t.kind === 'rift' || t.kind === 'riftExit' || t.kind === 'exchange') return tr('tile.' + t.kind);
   if (t.kind === 'chest' && t.revealed && !t.used) {
